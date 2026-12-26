@@ -1,0 +1,185 @@
+import socket
+import tempfile
+import time
+import unittest
+
+from deskbridge import keys, layout
+from deskbridge.config import Config
+from deskbridge.engine import Engine
+from deskbridge.platforms.fake import Fake
+
+CODE = "ABCD-EFGH-JKLM-NPQR"
+
+
+def wait_for(check, seconds=8):
+    end = time.time() + seconds
+    while time.time() < end:
+        if check():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Geometry(unittest.TestCase):
+    def test_edges_with_two_monitors(self):
+        monitors = [[0, 0, 1920, 1080], [1920, 0, 1280, 720]]
+        self.assertIsNone(layout.pushed_edge(monitors, 1919, 100, 5, 0))  # other monitor there
+        self.assertEqual(layout.pushed_edge(monitors, 3199, 100, 5, 0), "right")
+        self.assertEqual(layout.pushed_edge(monitors, 1919, 900, 5, 0), "right")  # below it
+        self.assertEqual(layout.move(monitors, 10, 10, -50, 0), (0, 10, "left"))
+
+    def test_entry_keeps_height(self):
+        a, b = [[0, 0, 1000, 1000]], [[0, 0, 2000, 500]]
+        x, y = layout.entry_point(a, 999, 500, "right", b)
+        self.assertEqual(x, 2)
+        self.assertAlmostEqual(y, 250, delta=1)
+
+    def test_cmd_ctrl_swap(self):
+        self.assertEqual(keys.translate(keys.LGUI, "mac", "windows", True), keys.LCTRL)
+        self.assertEqual(keys.translate(keys.LCTRL, "windows", "mac", True), keys.LGUI)
+        self.assertEqual(keys.translate(keys.LCTRL, "windows", "windows", True), keys.LCTRL)
+
+    def test_key_tables_round_trip(self):
+        for table, reverse in ((keys.WINDOWS, keys.WINDOWS_REVERSE), (keys.MAC, keys.MAC_REVERSE)):
+            self.assertEqual(len(table), len(reverse), "two keys share one code")
+
+
+class Links(unittest.TestCase):
+    """Real engines and real encrypted sockets; only the screens and input are fake."""
+
+    def setUp(self):
+        self.engines = []
+        self.dirs = []
+
+    def tearDown(self):
+        for engine in self.engines:
+            engine.stop()
+        for directory in self.dirs:
+            directory.cleanup()
+
+    def make(self, node_id, os_name="windows", port=None, code=CODE, peers=()):
+        directory = tempfile.TemporaryDirectory()
+        self.dirs.append(directory)
+        config = Config(directory.name)
+        config.data.update(node_id=node_id, name=node_id, pairing_code=code,
+                           port=port or free_port(),
+                           manual_hosts=[f"127.0.0.1:{p}" for p in peers],
+                           layout={"version": 0, "positions": {}, "names": {}})
+        engine = Engine(config, Fake(os_name), discovery=False)
+        engine.start()
+        self.engines.append(engine)
+        return engine
+
+    def pair(self):
+        a = self.make("aaa")
+        b = self.make("bbb", "mac", peers=[a.net.port])
+        self.assertTrue(wait_for(lambda: "bbb" in a.net.links and "aaa" in b.net.links))
+        same = lambda: a.config["layout"]["positions"] == b.config["layout"]["positions"]
+        self.assertTrue(wait_for(same), "the two computers show different arrangements")
+        a.set_positions({"aaa": [0, 0], "bbb": [1, 0]})
+        self.assertTrue(wait_for(lambda: b.config["layout"]["positions"]["bbb"] == [1, 0]))
+        time.sleep(0.2)
+        return a, b
+
+    def cross(self, a):
+        self.assertTrue(a.on_move(1919, 500, 8, 0))
+        self.assertEqual(a.target, "bbb")
+        time.sleep(0.2)
+
+    def test_control_and_return(self):
+        a, b = self.pair()
+        self.cross(a)
+        self.assertTrue(a.platform.grabbed)
+        self.assertTrue(a.on_key(keys.LCTRL, True))
+        self.assertTrue(a.on_key(0x06, True))
+        self.assertTrue(wait_for(lambda: ("key", 0x06, True) in b.platform.events))
+        self.assertIn(("key", keys.LGUI, True), b.platform.events)   # Ctrl became Cmd
+        a.on_move(0, 0, -500, 0)
+        self.assertIsNone(a.target)
+        self.assertFalse(a.platform.grabbed)
+        self.assertTrue(wait_for(lambda: not b.injected_keys))       # nothing stuck
+
+    def test_emergency_hotkey(self):
+        a, _ = self.pair()
+        self.cross(a)
+        for key in (keys.LCTRL, keys.LALT, keys.LSHIFT, keys.ESCAPE):
+            a.on_key(key, True)
+        self.assertIsNone(a.target)
+
+    def test_dropped_link_releases_and_reconnects(self):
+        a, b = self.pair()
+        self.cross(a)
+        a.on_key(0x04, True)
+        self.assertTrue(wait_for(lambda: 0x04 in b.injected_keys))
+        old = a.net.links["bbb"]
+        old.close()
+        self.assertTrue(wait_for(lambda: a.target is None and not b.injected_keys))
+        self.assertTrue(wait_for(lambda: a.net.links.get("bbb") not in (None, old)))
+
+    def test_peer_restart_is_found_again(self):
+        a, b = self.pair()
+        port = a.net.port
+        a.stop()
+        self.engines.remove(a)
+        self.assertTrue(wait_for(lambda: "aaa" not in b.net.links))
+        self.make("aaa", port=port)
+        self.assertTrue(wait_for(lambda: "aaa" in b.net.links))
+
+    def test_both_dial_at_once(self):
+        first, second = free_port(), free_port()
+        a = self.make("aaa", port=first, peers=[second])
+        b = self.make("bbb", port=second, peers=[first])
+        self.assertTrue(wait_for(lambda: "bbb" in a.net.links and "aaa" in b.net.links))
+        time.sleep(4)
+        link = a.net.links.get("bbb")
+        self.assertIsNotNone(link)
+        time.sleep(3)
+        self.assertIs(a.net.links.get("bbb"), link, "the link keeps being replaced")
+
+    def test_clipboard_to_every_machine(self):
+        a, b = self.pair()
+        c = self.make("ccc", peers=[a.net.port, b.net.port])
+        self.assertTrue(wait_for(lambda: len(c.net.links) == 2))
+        a.platform.clipboard = ("image", b"\x89PNG" + bytes(2_000_000))
+        self.assertTrue(wait_for(lambda: b.platform.clipboard == a.platform.clipboard
+                                 and c.platform.clipboard == a.platform.clipboard))
+
+    def test_three_machines_in_a_chain(self):
+        a, b = self.pair()
+        c = self.make("ccc", peers=[a.net.port, b.net.port])
+        self.assertTrue(wait_for(lambda: len(c.net.links) == 2 and len(a.net.links) == 2))
+        time.sleep(0.3)
+        a.set_positions({"aaa": [0, 0], "bbb": [1, 0], "ccc": [1, 1]})
+        self.cross(a)
+        a.on_move(0, 0, 0, 5000)
+        self.assertEqual(a.target, "ccc")
+
+    def test_removed_computer_stays_removed(self):
+        a, b = self.pair()
+        c = self.make("ccc", peers=[a.net.port, b.net.port])
+        everyone = lambda: all("ccc" in e.config["layout"]["positions"] for e in (a, b))
+        self.assertTrue(wait_for(everyone))
+        c.stop()
+        self.engines.remove(c)
+        self.assertTrue(wait_for(lambda: "ccc" not in a.net.links and "ccc" not in b.net.links))
+        a.forget("ccc")
+        time.sleep(1)
+        for engine in (a, b):
+            self.assertNotIn("ccc", engine.config["layout"]["positions"])
+
+    def test_wrong_code_is_refused(self):
+        a = self.make("aaa")
+        self.make("bbb", code="ZZZZ-ZZZZ-ZZZZ-ZZZZ", peers=[a.net.port])
+        time.sleep(3)
+        self.assertEqual(a.net.links, {})
+        self.assertIn("pairing code", a.net.status)
+
+
+if __name__ == "__main__":
+    unittest.main()

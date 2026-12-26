@@ -1,0 +1,276 @@
+"""macOS input capture, injection and clipboard through Quartz and AppKit."""
+import io
+import logging
+import threading
+import time
+
+import AppKit
+import objc
+import Quartz as Q
+from Foundation import NSData
+from PIL import Image
+
+from .. import keys
+
+log = logging.getLogger("deskbridge.mac")
+
+OUR_TAG = 0x44425247
+MOVES = (Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDragged,
+         Q.kCGEventRightMouseDragged, Q.kCGEventOtherMouseDragged)
+DOWNS = (Q.kCGEventLeftMouseDown, Q.kCGEventRightMouseDown, Q.kCGEventOtherMouseDown)
+UPS = (Q.kCGEventLeftMouseUp, Q.kCGEventRightMouseUp, Q.kCGEventOtherMouseUp)
+BUTTON_NUMBERS = {"left": 0, "right": 1, "middle": 2, "x1": 3, "x2": 4}
+BUTTON_NAMES = {number: name for name, number in BUTTON_NUMBERS.items()}
+# Bit set in the event flags while each physical modifier is held.
+MODIFIER_BITS = {59: 0x1, 56: 0x2, 60: 0x4, 55: 0x8, 54: 0x10, 58: 0x20, 61: 0x40, 62: 0x2000}
+MODIFIER_FLAGS = {
+    keys.LCTRL: (Q.kCGEventFlagMaskControl, 0x1),
+    keys.RCTRL: (Q.kCGEventFlagMaskControl, 0x2000),
+    keys.LSHIFT: (Q.kCGEventFlagMaskShift, 0x2),
+    keys.RSHIFT: (Q.kCGEventFlagMaskShift, 0x4),
+    keys.LALT: (Q.kCGEventFlagMaskAlternate, 0x20),
+    keys.RALT: (Q.kCGEventFlagMaskAlternate, 0x40),
+    keys.LGUI: (Q.kCGEventFlagMaskCommand, 0x8),
+    keys.RGUI: (Q.kCGEventFlagMaskCommand, 0x10),
+}
+
+
+class Mac:
+    os_name = "mac"
+
+    def __init__(self):
+        self._engine = None
+        self._loop = None
+        self._tap = None
+        self._grabbed = False
+        self._modifiers = set()
+        self._monitors = []
+        self._monitors_at = 0.0
+        self._clicks = (0.0, None, (0, 0), 0)   # time, button, point, count
+        self._clip_count = None
+        self._clip = None
+        self._source = Q.CGEventSourceCreate(Q.kCGEventSourceStateHIDSystemState)
+
+    def warning(self):
+        if self._tap is None:
+            return ("Allow DeskBridge in System Settings > Privacy & Security > "
+                    "Accessibility and Input Monitoring. It connects by itself after that.")
+        return ""
+
+    def monitors(self):
+        if time.monotonic() - self._monitors_at > 2:
+            _, ids, count = Q.CGGetActiveDisplayList(16, None, None)
+            found = []
+            for display in ids[:count]:
+                b = Q.CGDisplayBounds(display)
+                found.append([int(b.origin.x), int(b.origin.y),
+                              int(b.size.width), int(b.size.height)])
+            self._monitors = found or self._monitors or [[0, 0, 1440, 900]]
+            self._monitors_at = time.monotonic()
+        return self._monitors
+
+    def run_main(self, done, open_settings):
+        """Run the app's main loop, so opening the app again shows the settings."""
+        class Delegate(AppKit.NSObject):
+            def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
+                open_settings()
+                return False
+
+        app = AppKit.NSApplication.sharedApplication()
+        app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)
+        delegate = Delegate.alloc().init()
+        app.setDelegate_(delegate)
+        app.finishLaunching()
+        while not done.is_set():
+            with objc.autorelease_pool():
+                event = app.nextEventMatchingMask_untilDate_inMode_dequeue_(
+                    AppKit.NSEventMaskAny,
+                    AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.3),
+                    AppKit.NSDefaultRunLoopMode, True)
+                if event:
+                    app.sendEvent_(event)
+
+    # -- capture -----------------------------------------------------------
+    def start(self, engine):
+        self._engine = engine
+        try:    # show the permission prompt the first time
+            from ApplicationServices import (AXIsProcessTrustedWithOptions,
+                                             kAXTrustedCheckOptionPrompt)
+            AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: True})
+            Q.CGRequestListenEventAccess()
+        except Exception:
+            log.exception("permission prompt")
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def stop(self):
+        if self._loop:
+            Q.CFRunLoopStop(self._loop)
+
+    def _run(self):
+        mask = 0
+        for kind in MOVES + DOWNS + UPS + (Q.kCGEventKeyDown, Q.kCGEventKeyUp,
+                                           Q.kCGEventFlagsChanged, Q.kCGEventScrollWheel):
+            mask |= Q.CGEventMaskBit(kind)
+        while True:     # wait until the user grants permission
+            tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap,
+                                     Q.kCGEventTapOptionDefault, mask, self._on_event, None)
+            if tap:
+                break
+            time.sleep(2)
+        self._tap = tap
+        self._loop = Q.CFRunLoopGetCurrent()
+        source = Q.CFMachPortCreateRunLoopSource(None, tap, 0)
+        Q.CFRunLoopAddSource(self._loop, source, Q.kCFRunLoopCommonModes)
+        Q.CGEventTapEnable(tap, True)
+        Q.CFRunLoopRun()
+
+    def _on_event(self, proxy, kind, event, refcon):
+        try:
+            # macOS switches a slow tap off (often after sleep). Switch it back on.
+            if kind in (Q.kCGEventTapDisabledByTimeout, Q.kCGEventTapDisabledByUserInput):
+                Q.CGEventTapEnable(self._tap, True)
+                return event
+            if Q.CGEventGetIntegerValueField(event, Q.kCGEventSourceUserData) == OUR_TAG:
+                return event
+            if self._handle(kind, event):
+                return None
+        except Exception:
+            log.exception("event tap")
+        return event
+
+    def _handle(self, kind, event):
+        engine = self._engine
+        value = lambda field: Q.CGEventGetIntegerValueField(event, field)
+        if kind in MOVES:
+            point = Q.CGEventGetLocation(event)
+            dx, dy = value(Q.kCGMouseEventDeltaX), value(Q.kCGMouseEventDeltaY)
+            return engine.on_move(int(point.x), int(point.y), dx, dy)
+        if kind in DOWNS or kind in UPS:
+            name = BUTTON_NAMES.get(value(Q.kCGMouseEventButtonNumber))
+            return bool(name) and engine.on_button(name, kind in DOWNS)
+        if kind == Q.kCGEventScrollWheel:
+            dy = value(Q.kCGScrollWheelEventPointDeltaAxis1) / 40
+            dx = value(Q.kCGScrollWheelEventPointDeltaAxis2) / 40
+            return engine.on_wheel(-dx, dy)
+        code = value(Q.kCGKeyboardEventKeycode)
+        hid = keys.MAC.get(code)
+        if hid is None:
+            return False
+        if kind == Q.kCGEventFlagsChanged:
+            if code == 57:      # Caps Lock reports only a change of state
+                pressed = engine.on_key(hid, True)
+                engine.on_key(hid, False)
+                return pressed
+            down = bool(Q.CGEventGetFlags(event) & MODIFIER_BITS.get(code, 0))
+            return engine.on_key(hid, down)
+        return engine.on_key(hid, kind == Q.kCGEventKeyDown)
+
+    def grab(self):
+        """Freeze and hide the pointer while we are away."""
+        self._grabbed = True
+        Q.CGAssociateMouseAndMouseCursorPosition(False)
+        Q.CGDisplayHideCursor(Q.CGMainDisplayID())
+
+    def release(self, at=None):
+        if at:
+            Q.CGWarpMouseCursorPosition(at)
+        Q.CGAssociateMouseAndMouseCursorPosition(True)
+        if self._grabbed:
+            Q.CGDisplayShowCursor(Q.CGMainDisplayID())
+        self._grabbed = False
+
+    # -- injection ---------------------------------------------------------
+    def _post(self, event):
+        flags = 0
+        for hid in self._modifiers:
+            general, device = MODIFIER_FLAGS[hid]
+            flags |= general | device
+        Q.CGEventSetFlags(event, flags)
+        Q.CGEventSetIntegerValueField(event, Q.kCGEventSourceUserData, OUR_TAG)
+        Q.CGEventPost(Q.kCGHIDEventTap, event)
+
+    def _position(self):
+        point = Q.CGEventGetLocation(Q.CGEventCreate(None))
+        return (point.x, point.y)
+
+    def move_cursor(self, x, y, buttons=()):
+        if "left" in buttons:
+            kind, button = Q.kCGEventLeftMouseDragged, 0
+        elif "right" in buttons:
+            kind, button = Q.kCGEventRightMouseDragged, 1
+        elif buttons:
+            kind, button = Q.kCGEventOtherMouseDragged, 2
+        else:
+            kind, button = Q.kCGEventMouseMoved, 0
+        old = self._position()
+        event = Q.CGEventCreateMouseEvent(self._source, kind, (x, y), button)
+        Q.CGEventSetIntegerValueField(event, Q.kCGMouseEventDeltaX, int(x - old[0]))
+        Q.CGEventSetIntegerValueField(event, Q.kCGMouseEventDeltaY, int(y - old[1]))
+        self._post(event)
+
+    def button(self, button, down):
+        number = BUTTON_NUMBERS[button]
+        kinds = DOWNS if down else UPS
+        kind = kinds[min(number, 2)]
+        point = self._position()
+        when, last, where, count = self._clicks
+        if down:    # macOS needs the click count to recognise double clicks
+            near = abs(point[0] - where[0]) < 5 and abs(point[1] - where[1]) < 5
+            count = count + 1 if button == last and near and time.monotonic() - when < 0.5 else 1
+            self._clicks = (time.monotonic(), button, point, count)
+        event = Q.CGEventCreateMouseEvent(self._source, kind, point, number)
+        Q.CGEventSetIntegerValueField(event, Q.kCGMouseEventClickState, count or 1)
+        self._post(event)
+
+    def wheel(self, dx, dy):
+        event = Q.CGEventCreateScrollWheelEvent(
+            self._source, Q.kCGScrollEventUnitPixel, 2, int(dy * 40), int(-dx * 40))
+        self._post(event)
+
+    def key(self, hid, down):
+        code = keys.MAC_REVERSE.get(hid)
+        if code is None:
+            return
+        if hid in MODIFIER_FLAGS:
+            (self._modifiers.add if down else self._modifiers.discard)(hid)
+        self._post(Q.CGEventCreateKeyboardEvent(self._source, code, down))
+
+    # -- clipboard ---------------------------------------------------------
+    def get_clipboard(self):
+        with objc.autorelease_pool():
+            return self._read_clipboard()
+
+    def _read_clipboard(self):
+        board = AppKit.NSPasteboard.generalPasteboard()
+        count = board.changeCount()
+        if count == self._clip_count:
+            return self._clip
+        clip = None
+        text = board.stringForType_(AppKit.NSPasteboardTypeString)
+        if text:
+            clip = ("text", str(text).encode("utf-8"))
+        else:
+            data = board.dataForType_(AppKit.NSPasteboardTypePNG)
+            if data:
+                clip = ("image", bytes(data))
+            else:
+                data = board.dataForType_(AppKit.NSPasteboardTypeTIFF)
+                if data:
+                    out = io.BytesIO()
+                    Image.open(io.BytesIO(bytes(data))).save(out, "PNG")
+                    clip = ("image", out.getvalue())
+        self._clip_count, self._clip = count, clip
+        return clip
+
+    def set_clipboard(self, kind, data):
+        with objc.autorelease_pool():
+            self._write_clipboard(kind, data)
+
+    def _write_clipboard(self, kind, data):
+        board = AppKit.NSPasteboard.generalPasteboard()
+        board.clearContents()
+        if kind == "text":
+            board.setString_forType_(data.decode("utf-8", "ignore"), AppKit.NSPasteboardTypeString)
+        else:
+            board.setData_forType_(NSData.dataWithBytes_length_(data, len(data)),
+                                   AppKit.NSPasteboardTypePNG)
