@@ -6,7 +6,7 @@
 	<dict>
 		<key>Resources/base_library.zip</key>
 		<data>
-		nQstFK+PCRIN8znOMDDdgteWoSw=
+		GTiDy8+FJ5gLy9gAXhO4XArvROI=
 		</data>
 		<key>Resources/cryptography-51.0.1.dist-info/INSTALLER</key>
 		<data>
@@ -50,11 +50,35 @@
 		</data>
 		<key>Resources/deskbridge/ui.html</key>
 		<data>
-		Ya/HlX/YNlxtWuN7FZbJjlhRKNI=
+		/sJlf6yQDOaHSrLdQ+78kYfj6PU=
 		</data>
 		<key>Resources/icon-windowed.icns</key>
 		<data>
 		eEHOuYpZLB0vKGVIWGZOh5rH8+o=
+		</data>
+		<key>Resources/webview/js/api.js</key>
+		<data>
+		XuRIZcJY7fPG8VjDlv7MmFVcJ58=
+		</data>
+		<key>Resources/webview/js/customize.js</key>
+		<data>
+		M3QhcpYOk6fwmlYwdr3kciL8wY4=
+		</data>
+		<key>Resources/webview/js/finish.js</key>
+		<data>
+		gqiCm9P+vNVXTJAs88j5GM9quKk=
+		</data>
+		<key>Resources/webview/js/lib/dom_json.js</key>
+		<data>
+		BuYEjso9ZHe/ApFDisz6jgWCNaU=
+		</data>
+		<key>Resources/webview/js/lib/polyfill.js</key>
+		<data>
+		8Th3arJ3gut0LU9KjBW/nNpx5eI=
+		</data>
+		<key>Resources/webview/js/state.js</key>
+		<data>
+		KiYEmZTqUMOZti9dJp1hmkW0uqk=
 		</data>
 	</dict>
 	<key>files2</key>
@@ -393,6 +417,15 @@
 			<key>requirement</key>
 			<string>cdhash H"0a7e368fd5e654d319bf90d3119276ebfcb72f93"</string>
 		</dict>
+		<key>Frameworks/WebKit/_WebKit.cpython-312-darwin.so</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			AcERR95BctH/O1B+E70kNw90dDA=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"01c11147de4172d1ff3b507e13bd24370f747430"</string>
+		</dict>
 		<key>Frameworks/_cffi_backend.cpython-312-darwin.so</key>
 		<dict>
 			<key>cdhash</key>
@@ -509,6 +542,15 @@
 			<key>symlink</key>
 			<string>PIL/.dylibs/libz.1.3.1.zlib-ng.dylib</string>
 		</dict>
+		<key>Frameworks/objc/_machsignals.cpython-312-darwin.so</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			bhUTuzzEGeLQoxC2KO01cwBcY0U=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"6e1513bb3cc419e2d0a310b628ed3573005c6345"</string>
+		</dict>
 		<key>Frameworks/objc/_objc.cpython-312-darwin.so</key>
 		<dict>
 			<key>cdhash</key>
@@ -522,6 +564,15 @@
 		<dict>
 			<key>symlink</key>
 			<string>python3__dot__12</string>
+		</dict>
+		<key>Frameworks/python3__dot__12/lib-dynload/_asyncio.cpython-312-darwin.so</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			FaloQFH7Iux8jGAHkTmdLG1IJUw=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"15a9684051fb22ec7c8c600791399d2c6d48254c"</string>
 		</dict>
 		<key>Frameworks/python3__dot__12/lib-dynload/_bisect.cpython-312-darwin.so</key>
 		<dict>
@@ -712,6 +763,15 @@
 			<key>requirement</key>
 			<string>cdhash H"9f79e11b83eb9f241996b2a9f2f0b175d6ef8077"</string>
 		</dict>
+		<key>Frameworks/python3__dot__12/lib-dynload/_multiprocessing.cpython-312-darwin.so</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			BaSp6DtjEvW6x8ejYzU/IJbM9FE=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"05a4a9e83b6312f5bac7c7a363353f2096ccf451"</string>
+		</dict>
 		<key>Frameworks/python3__dot__12/lib-dynload/_opcode.cpython-312-darwin.so</key>
 		<dict>
 			<key>cdhash</key>
@@ -729,6 +789,15 @@
 			</data>
 			<key>requirement</key>
 			<string>cdhash H"8aa4b25ebc31c5925eef8d02747f34729451d2c4"</string>
+		</dict>
+		<key>Frameworks/python3__dot__12/lib-dynload/_posixshmem.cpython-312-darwin.so</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			9FYqrIHdvbKkLEsgeqYPYJJeNUI=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"f4562aac81ddbdb2a42c4b207aa60f60925e3542"</string>
 		</dict>
 		<key>Frameworks/python3__dot__12/lib-dynload/_posixsubprocess.cpython-312-darwin.so</key>
 		<dict>
@@ -901,6 +970,15 @@
 			<key>requirement</key>
 			<string>cdhash H"c8f44cf3215aa650a23c4738f7a571fa92d3fc1a"</string>
 		</dict>
+		<key>Frameworks/python3__dot__12/lib-dynload/readline.cpython-312-darwin.so</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			rXaagr7VJ00sy3vuGcvpM8+blbk=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"ad769a82bed5274d2ccb7bee19cbe933cf9b95b9"</string>
+		</dict>
 		<key>Frameworks/python3__dot__12/lib-dynload/resource.cpython-312-darwin.so</key>
 		<dict>
 			<key>cdhash</key>
@@ -945,6 +1023,11 @@
 			</data>
 			<key>requirement</key>
 			<string>cdhash H"173e335008cf8fdfd9fecc0847dea1044eac5780"</string>
+		</dict>
+		<key>Frameworks/webview</key>
+		<dict>
+			<key>symlink</key>
+			<string>../Resources/webview</string>
 		</dict>
 		<key>Resources/AppKit</key>
 		<dict>
@@ -991,6 +1074,11 @@
 			<key>symlink</key>
 			<string>../Frameworks/Quartz</string>
 		</dict>
+		<key>Resources/WebKit</key>
+		<dict>
+			<key>symlink</key>
+			<string>../Frameworks/WebKit</string>
+		</dict>
 		<key>Resources/_cffi_backend.cpython-312-darwin.so</key>
 		<dict>
 			<key>symlink</key>
@@ -1000,7 +1088,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			UBsnhTJhwjfSjAdFWo7mFxPKemUf3tVVC44sM1AAeiA=
+			czNV8cmXtcNdVAZqTL4e9TAkOgqRfSE2VIhoyZPejZk=
 			</data>
 		</dict>
 		<key>Resources/cryptography</key>
@@ -1082,7 +1170,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Y3LatKy/CeHA1s+N41OGBWccjQEESyKzotVp3r4WeTQ=
+			zy7dseknIy5ouBSuEWQAIe9kTSZRUnWXSPYX7AQvrug=
 			</data>
 		</dict>
 		<key>Resources/icon-windowed.icns</key>
@@ -1176,6 +1264,48 @@
 		<dict>
 			<key>symlink</key>
 			<string>../Frameworks/python3.12</string>
+		</dict>
+		<key>Resources/webview/js/api.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			y2i4vtQn+jVq6iY3bkl1UvVdkTKcCTwCamUjDQdOKyc=
+			</data>
+		</dict>
+		<key>Resources/webview/js/customize.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			7RTQtZQmbf44NMyFZbRKgVdCBDKu709zOrUFvW7Ym4o=
+			</data>
+		</dict>
+		<key>Resources/webview/js/finish.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			dRRDCD3R0rLvQUJpLyW8T24E+N5NgsRVxzRzcA8AyMs=
+			</data>
+		</dict>
+		<key>Resources/webview/js/lib/dom_json.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			cPriqKjrx5DcYWqnl2B0zt2AInXBc8kK1L870UFj+cQ=
+			</data>
+		</dict>
+		<key>Resources/webview/js/lib/polyfill.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			SBoI9TN6dwrPSbOML1jdDJX5K/nb2Sv4K1loNuo0OrU=
+			</data>
+		</dict>
+		<key>Resources/webview/js/state.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			aO6H7AFWPLyrd6V3BKMvGbR0NsnV4lS/upZ1pRwTIHU=
+			</data>
 		</dict>
 	</dict>
 	<key>rules</key>
