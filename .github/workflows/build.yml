@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, name: windows }
-          - { os: macos-14, name: mac-apple-chip }
+          - { os: macos-15, name: mac-apple-chip }
           - { os: macos-15-intel, name: mac-intel }
     runs-on: ${{ matrix.os }}
     steps:
