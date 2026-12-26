@@ -52,7 +52,12 @@ class Mac:
         self._source = Q.CGEventSourceCreate(Q.kCGEventSourceStateHIDSystemState)
 
     def warning(self):
-        if self._tap is None:
+        try:
+            from ApplicationServices import AXIsProcessTrusted
+            trusted = AXIsProcessTrusted()
+        except Exception:
+            trusted = True
+        if self._tap is None or not trusted:
             return ("Allow DeskBridge in System Settings > Privacy & Security > "
                     "Accessibility and Input Monitoring. It connects by itself after that.")
         return ""

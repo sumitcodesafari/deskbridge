@@ -251,6 +251,7 @@ class Windows:
         user32.SetCursorPos(*self._park)
 
     def release(self, at=None):
+        _physical_pixels()
         self._grabbed = False
         user32.SetCursorPos(*(at or self._park))
 

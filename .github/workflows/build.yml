@@ -48,9 +48,18 @@ jobs:
           pyinstaller --noconfirm --windowed --name DeskBridge \
             --osx-bundle-identifier com.deskbridge.app \
             --add-data "deskbridge/ui.html:deskbridge" run.py
-          plutil -insert LSUIElement -bool true dist/DeskBridge.app/Contents/Info.plist
           codesign --force --deep --sign - dist/DeskBridge.app
           cd dist && tar -czf DeskBridge.tar.gz DeskBridge.app
+      - name: Test the packaged app (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: |
+          $p = Start-Process dist/DeskBridge.exe -ArgumentList "--self-test" -Wait -PassThru
+          exit $p.ExitCode
+      - name: Test the packaged app (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        run: dist/DeskBridge.app/Contents/MacOS/DeskBridge --self-test
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}

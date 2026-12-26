@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import addresses, keys, layout
+from . import addresses, keys, layout, notify
 from .net import Network
 
 log = logging.getLogger("deskbridge.engine")
@@ -36,6 +36,8 @@ class Engine:
         self._monitors = None
         self.last_mouse = (0, 0)
         self._edge_logged = 0.0
+        self._remainder = [0.0, 0.0]    # fractions of a pixel left by mouse speed
+        self.notices = notify.Notices(config)
         self._stop = threading.Event()
         self._remember_self()
 
@@ -107,7 +109,8 @@ class Engine:
                     positions[node_id] = layout.free_cell(positions) if taken else list(cell)
             merged = {"version": newer["version"], "positions": positions,
                       "names": {**older["names"], **newer["names"]},
-                      "removed": sorted(removed), "source": newer.get("source", "")}
+                      "removed": sorted(removed), "source": newer.get("source", ""),
+                      "speed": {**older.get("speed", {}), **newer.get("speed", {})}}
             changed = merged != mine
             if changed:
                 self.config["layout"] = merged
@@ -119,11 +122,9 @@ class Engine:
             if len(cells) != len(set(cells)):
                 raise ValueError("Two computers cannot share a place.")
             data = self.config["layout"]
-            self.config["layout"] = {"version": max(data["version"] + 1, int(time.time())),
-                                     "positions": positions, "names": data["names"],
-                                     "source": data.get("source", ""),
-                                     "removed": data.get("removed", []) if removed is None
-                                     else removed}
+            self.config["layout"] = dict(
+                data, positions=positions, version=max(data["version"] + 1, int(time.time())),
+                removed=data.get("removed", []) if removed is None else removed)
             self.go_home()
         self.net.broadcast({"t": "layout", "layout": self.config["layout"]})
 
@@ -149,9 +150,13 @@ class Engine:
             removed = data.get("removed", [])
         if peer_id in removed:      # a removed computer came back
             self.set_positions(data["positions"], [r for r in removed if r != peer_id])
+        self.notices.connected(peer_id, info["name"])
         self.net.send(peer_id, {"t": "layout", "layout": self.config["layout"]})
 
     def peer_down(self, peer_id):
+        if not self._stop.is_set():
+            self.notices.disconnected(
+                peer_id, self.config["layout"]["names"].get(peer_id, "A computer"))
         with self.lock:
             if self.target == peer_id:
                 self.go_home()
@@ -226,6 +231,24 @@ class Engine:
                                          version=max(data["version"] + 1, int(time.time())))
             self.go_home()
         self.net.broadcast({"t": "layout", "layout": self.config["layout"]})
+
+    def set_speed(self, node_id, speed):
+        """How fast the pointer moves while controlling that computer."""
+        with self.lock:
+            data = self.config["layout"]
+            speeds = dict(data.get("speed", {}), **{node_id: min(max(speed, 0.25), 3.0)})
+            self.config["layout"] = dict(data, speed=speeds,
+                                         version=max(data["version"] + 1, int(time.time())))
+        self.net.broadcast({"t": "layout", "layout": self.config["layout"]})
+
+    def _scaled(self, dx, dy):
+        speed = self.config["layout"].get("speed", {}).get(self.target, 1.0)
+        out = []
+        for axis, delta in enumerate((dx, dy)):
+            total = delta * speed + self._remainder[axis]
+            out.append(int(total))
+            self._remainder[axis] = total - int(total)
+        return out
 
     def _peer(self, node_id):
         link = self.net.links.get(node_id)
@@ -310,7 +333,7 @@ class Engine:
             if not info:
                 self.go_home()
                 return False
-            nx, ny, edge = layout.move(info["monitors"], *self.cursor, dx, dy)
+            nx, ny, edge = layout.move(info["monitors"], *self.cursor, *self._scaled(dx, dy))
             self.cursor = (nx, ny)
             if edge and not self.remote_buttons and self._switch(edge, info["monitors"], nx, ny):
                 return True
@@ -399,6 +422,7 @@ class Engine:
                     ips = [link.peer_ip] if info and link else []
                 machines.append({
                     "ips": ips,
+                    "speed": data.get("speed", {}).get(node_id, 1.0),
                     "id": node_id, "name": data["names"].get(node_id, "computer"),
                     "cell": cell, "me": node_id == me,
                     "online": node_id == me or info is not None,

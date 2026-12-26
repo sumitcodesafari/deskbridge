@@ -39,6 +39,7 @@ def defaults():
         "manual_hosts": [],
         "share_clipboard": True,
         "swap_cmd_ctrl": True,
+        "notifications": True,
         "layout": {"version": 0, "positions": {}, "names": {}},
     }
 

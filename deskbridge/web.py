@@ -20,6 +20,7 @@ class Server:
     def __init__(self, engine, on_quit, port=UI_PORT):
         self.engine = engine
         self.on_quit = on_quit
+        self.on_show = None          # set when there is an app window
         self.token = secrets.token_urlsafe(24)
         self.httpd = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
         self.port = self.httpd.server_address[1]
@@ -41,6 +42,7 @@ class Server:
             "manual_hosts": config["manual_hosts"],
             "share_clipboard": config["share_clipboard"],
             "swap_cmd_ctrl": config["swap_cmd_ctrl"],
+            "notifications": config["notifications"],
             "autostart": autostart.enabled(),
             "autostart_supported": autostart.supported(),
             "port": config["port"],
@@ -57,6 +59,14 @@ class Server:
             if body["id"] and body["id"] not in config["layout"]["positions"]:
                 raise ValueError("Unknown computer.")
             engine.set_source(body["id"])
+        elif path == "/api/speed":
+            if body["id"] not in config["layout"]["positions"]:
+                raise ValueError("Unknown computer.")
+            engine.set_speed(body["id"], float(body["speed"]))
+        elif path == "/api/show":
+            if not self.on_show:
+                raise ValueError("No window.")
+            self.on_show()
         elif path == "/api/forget":
             engine.forget(body["id"])
         elif path == "/api/settings":
@@ -74,7 +84,7 @@ class Server:
                 engine.set_positions(data["positions"])
             if "manual_hosts" in body:
                 config["manual_hosts"] = [h.strip() for h in body["manual_hosts"] if h.strip()]
-            for flag in ("share_clipboard", "swap_cmd_ctrl"):
+            for flag in ("share_clipboard", "swap_cmd_ctrl", "notifications"):
                 if flag in body:
                     config[flag] = bool(body[flag])
             if "autostart" in body:

@@ -33,8 +33,9 @@ Clone the repository (or `git pull`), then double-click:
 | Mac with M1 or later | `ready/mac-apple-chip/DeskBridge.app` |
 | Intel Mac | `ready/mac-intel/DeskBridge.app` |
 
-The settings page opens in your browser. The app keeps running after you close
-the page; open the app again to see it.
+The app opens in its own window. Minimise it to keep sharing; closing the window
+quits. With auto start on, it starts minimised. Windows needs the Microsoft Edge
+WebView2 runtime (included in Windows 11); without it the page opens in a browser.
 
 **First time only**
 
@@ -64,7 +65,7 @@ will stay.
 - Cannot type on the login screen, and on Windows cannot control admin prompts
   or apps running as administrator.
 - Copy and paste covers text and images, not files.
-- No tray icon yet. Quit from the settings page.
+- No tray icon: keep the window minimised.
 - On a work computer, check that company rules allow sharing input and clipboard.
 
 ## Run from source

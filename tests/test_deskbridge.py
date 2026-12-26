@@ -3,7 +3,7 @@ import tempfile
 import time
 import unittest
 
-from deskbridge import keys, layout
+from deskbridge import keys, layout, notify
 from deskbridge.config import Config
 from deskbridge.engine import Engine
 from deskbridge.platforms.fake import Fake
@@ -24,6 +24,19 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+class Notices(unittest.TestCase):
+    def test_short_drop_is_silent_and_long_drop_is_reported(self):
+        shown = []
+        notices = notify.Notices({"notifications": True}, show=shown.append, delay=0.2)
+        notices.connected("b", "Mac")
+        notices.disconnected("b", "Mac")
+        notices.connected("b", "Mac")
+        time.sleep(0.5)
+        self.assertEqual(shown, ["Mac connected"])
+        notices.disconnected("b", "Mac")
+        self.assertTrue(wait_for(lambda: shown[-1] == "Mac disconnected", 2))
 
 
 class Geometry(unittest.TestCase):
@@ -70,6 +83,7 @@ class Links(unittest.TestCase):
         config.data.update(node_id=node_id, name=node_id, pairing_code=code,
                            port=port or free_port(),
                            manual_hosts=[f"127.0.0.1:{p}" for p in peers],
+                           notifications=False,
                            layout={"version": 0, "positions": {}, "names": {}})
         engine = Engine(config, Fake(os_name), discovery=False)
         engine.start()
@@ -219,6 +233,16 @@ class Links(unittest.TestCase):
         self.assertTrue(wait_for(lambda: b.config["layout"].get("source") == "bbb"))
         time.sleep(0.2)
         self.assertTrue(b.on_move(0, 500, -8, 0))
+
+    def test_mouse_speed(self):
+        a, b = self.pair()
+        a.set_speed("bbb", 0.5)
+        self.assertTrue(wait_for(lambda: b.config["layout"].get("speed", {}).get("bbb") == 0.5))
+        self.cross(a)
+        start = a.cursor[0]
+        for _ in range(100):
+            a.on_move(0, 0, 1, 0)       # single pixels must not be lost
+        self.assertEqual(a.cursor[0] - start, 50)
 
     def test_wrong_code_is_refused(self):
         a = self.make("aaa")
