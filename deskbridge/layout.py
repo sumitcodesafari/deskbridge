@@ -49,20 +49,27 @@ def move(monitors, x, y, dx, dy):
     return cx, cy, edge
 
 
-def pushed_edge(monitors, x, y, dx, dy):
-    """For the real local cursor: which outer edge is it being pushed against?"""
-    current = monitor_at(monitors, x, y)
-    left, top, width, height = current
+def pushed_edges(monitors, x, y, dx, dy):
+    """For the real local cursor: which outer edges is it being pushed against?
+
+    Near a corner two edges can apply. The stronger direction comes first.
+    """
+    left, top, width, height = monitor_at(monitors, x, y)
+    right, bottom = left + width - 1, top + height - 1
     checks = (
-        ("left", dx < 0 and x <= left, (left - 1, y)),
-        ("right", dx > 0 and x >= left + width - 1, (left + width, y)),
-        ("top", dy < 0 and y <= top, (x, top - 1)),
-        ("bottom", dy > 0 and y >= top + height - 1, (x, top + height)),
+        ("left", -dx, x <= left + 1, (left - 1, y)),
+        ("right", dx, x >= right - 1, (right + 1, y)),
+        ("top", -dy, y <= top + 1, (x, top - 1)),
+        ("bottom", dy, y >= bottom - 1, (x, bottom + 1)),
     )
-    for edge, pushing, beyond in checks:
-        if pushing and not any(contains(m, *beyond) for m in monitors):
-            return edge
-    return None
+    found = [(push, edge) for edge, push, near, beyond in checks
+             if push > 0 and near and not any(contains(m, *beyond) for m in monitors)]
+    return [edge for push, edge in sorted(found, key=lambda item: -item[0])]
+
+
+def pushed_edge(monitors, x, y, dx, dy):
+    edges = pushed_edges(monitors, x, y, dx, dy)
+    return edges[0] if edges else None
 
 
 def entry_point(from_monitors, x, y, edge, to_monitors):

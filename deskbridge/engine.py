@@ -34,6 +34,8 @@ class Engine:
         self._no_switch_until = 0.0
         self._touch = (0.0, 0)      # when, and how far, the local mouse moved
         self._monitors = None
+        self.last_mouse = (0, 0)
+        self._edge_logged = 0.0
         self._stop = threading.Event()
         self._remember_self()
 
@@ -105,7 +107,7 @@ class Engine:
                     positions[node_id] = layout.free_cell(positions) if taken else list(cell)
             merged = {"version": newer["version"], "positions": positions,
                       "names": {**older["names"], **newer["names"]},
-                      "removed": sorted(removed)}
+                      "removed": sorted(removed), "source": newer.get("source", "")}
             changed = merged != mine
             if changed:
                 self.config["layout"] = merged
@@ -119,6 +121,7 @@ class Engine:
             data = self.config["layout"]
             self.config["layout"] = {"version": max(data["version"] + 1, int(time.time())),
                                      "positions": positions, "names": data["names"],
+                                     "source": data.get("source", ""),
                                      "removed": data.get("removed", []) if removed is None
                                      else removed}
             self.go_home()
@@ -130,6 +133,8 @@ class Engine:
         data = self.config["layout"]
         positions = {k: v for k, v in data["positions"].items() if k != node_id}
         data["names"].pop(node_id, None)
+        if data.get("source") == node_id:
+            data["source"] = ""
         self.set_positions(positions, sorted(set(data.get("removed", [])) | {node_id}))
 
     def peer_up(self, peer_id, info):
@@ -209,6 +214,19 @@ class Engine:
         self.controller = None
 
     # -- switching ---------------------------------------------------------
+    def _may_control(self):
+        source = self.config["layout"].get("source", "")
+        return not source or source == self.config["node_id"]
+
+    def set_source(self, node_id):
+        """Choose whose keyboard and mouse drive the others ("" means any)."""
+        with self.lock:
+            data = self.config["layout"]
+            self.config["layout"] = dict(data, source=node_id,
+                                         version=max(data["version"] + 1, int(time.time())))
+            self.go_home()
+        self.net.broadcast({"t": "layout", "layout": self.config["layout"]})
+
     def _peer(self, node_id):
         link = self.net.links.get(node_id)
         return link.info if link and not link.closed.is_set() else None
@@ -277,8 +295,17 @@ class Engine:
                         return False
                     self.local_buttons.clear()      # a release was missed
                 monitors = self.platform.monitors()
-                edge = layout.pushed_edge(monitors, x, y, dx, dy)
-                return bool(edge) and self._switch(edge, monitors, x, y)
+                self.last_mouse = (x, y)
+                edges = layout.pushed_edges(monitors, x, y, dx, dy)
+                if not edges or not self._may_control():
+                    return False
+                if any(self._switch(edge, monitors, x, y) for edge in edges):
+                    return True
+                if time.monotonic() - self._edge_logged > 2:    # for troubleshooting
+                    self._edge_logged = time.monotonic()
+                    log.info("no computer at edge %s: mouse %s,%s moved %s,%s screens %s",
+                             edges, x, y, dx, dy, monitors)
+                return False
             info = self._peer(self.target)
             if not info:
                 self.go_home()
@@ -377,6 +404,9 @@ class Engine:
                     "online": node_id == me or info is not None,
                     "os": self.platform.os_name if node_id == me else (info or {}).get("os", ""),
                 })
-            return {"machines": machines, "target": self.target,
+            screens = ", ".join(f"{w}x{h} at {x},{y}" for x, y, w, h in self.platform.monitors())
+            return {"source": data.get("source", ""),
+                    "screens": f"Screens: {screens}. Mouse: {self.last_mouse[0]},{self.last_mouse[1]}",
+                    "machines": machines, "target": self.target,
                     "controller": self.controller,
                     "warning": self.platform.warning() or self.net.status}

@@ -53,6 +53,10 @@ class Server:
         if path == "/api/layout":
             positions = {str(k): [int(v[0]), int(v[1])] for k, v in body["positions"].items()}
             engine.set_positions(positions)
+        elif path == "/api/source":
+            if body["id"] and body["id"] not in config["layout"]["positions"]:
+                raise ValueError("Unknown computer.")
+            engine.set_source(body["id"])
         elif path == "/api/forget":
             engine.forget(body["id"])
         elif path == "/api/settings":

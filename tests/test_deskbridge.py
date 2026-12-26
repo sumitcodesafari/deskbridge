@@ -205,6 +205,21 @@ class Links(unittest.TestCase):
         ips = {m["id"]: m["ips"] for m in a.status()["machines"]}
         self.assertEqual(ips["bbb"], ["127.0.0.1"])
 
+    def test_bottom_corner_crosses_to_computer_below(self):
+        a, b = self.pair()
+        a.set_positions({"aaa": [0, 0], "bbb": [0, 1]})
+        time.sleep(0.3)
+        self.assertTrue(a.on_move(1919, 1079, 9, 4))     # mostly sideways, still crosses
+        self.assertEqual(a.target, "bbb")
+
+    def test_chosen_keyboard_and_mouse(self):
+        a, b = self.pair()
+        a.set_source("bbb")
+        self.assertFalse(a.on_move(1919, 500, 8, 0))
+        self.assertTrue(wait_for(lambda: b.config["layout"].get("source") == "bbb"))
+        time.sleep(0.2)
+        self.assertTrue(b.on_move(0, 500, -8, 0))
+
     def test_wrong_code_is_refused(self):
         a = self.make("aaa")
         self.make("bbb", code="ZZZZ-ZZZZ-ZZZZ-ZZZZ", peers=[a.net.port])

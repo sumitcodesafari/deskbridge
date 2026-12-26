@@ -212,6 +212,15 @@ class Windows:
                     return True
             else:
                 rect = self._rect_at(now.x, now.y)
+                # A point outside the screen is a push, whatever the last position says.
+                if x < rect[0]:
+                    dx = min(dx, -1)
+                elif x >= rect[0] + rect[2]:
+                    dx = max(dx, 1)
+                if y < rect[1]:
+                    dy = min(dy, -1)
+                elif y >= rect[1] + rect[3]:
+                    dy = max(dy, 1)
                 x = min(max(x, rect[0]), rect[0] + rect[2] - 1)
                 y = min(max(y, rect[1]), rect[1] + rect[3] - 1)
             return bool(dx or dy) and engine.on_move(x, y, dx, dy)
