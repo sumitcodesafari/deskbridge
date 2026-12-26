@@ -45,6 +45,7 @@ button.main{background:var(--accent);border-color:var(--accent);color:#fff}
   <section>
     <h2>Pairing</h2>
     <p>Use the same code on every computer. Keep it private: anyone who has it can control your computers.</p>
+    <p>This computer's IP address: <strong id="myip"></strong><br><span id="version"></span></p>
     <label for="code">Pairing code</label>
     <input type="text" id="code" autocomplete="off" spellcheck="false">
     <label for="name">Name of this computer</label>
@@ -122,7 +123,8 @@ function renderGrid() {
       const info = document.createElement("small");
       const dot = document.createElement("b"); dot.textContent = m.online ? "● " : "○ ";
       info.append(dot, (m.me ? "This computer" : m.online ? "Connected" : "Offline") + (m.os ? " · " + (m.os === "mac" ? "macOS" : "Windows") : ""));
-      pc.append(name, info);
+      const ip = document.createElement("small"); ip.textContent = m.ips.join(", ");
+      pc.append(name, info, ip);
       if (!m.online) {
         const b = document.createElement("button"); b.textContent = "Remove";
         b.onclick = e => { e.stopPropagation(); send("/api/forget", {id: m.id}); };
@@ -144,6 +146,8 @@ function render() {
   $("warning").hidden = !state.warning;
   renderGrid();
   const s = state.settings;
+  $("myip").textContent = s.addresses.join(", ") || "not connected to a network";
+  $("version").textContent = "DeskBridge " + s.version;
   if (!filled) {
     $("code").value = s.pairing_code; $("name").value = s.name; $("hosts").value = s.manual_hosts.join("\n");
     filled = true;

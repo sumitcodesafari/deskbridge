@@ -173,6 +173,38 @@ class Links(unittest.TestCase):
         for engine in (a, b):
             self.assertNotIn("ccc", engine.config["layout"]["positions"])
 
+    def test_missed_button_release_does_not_block_crossing(self):
+        a, _ = self.pair()
+        a.on_button("left", True)
+        self.assertFalse(a.on_move(1919, 500, 8, 0))     # really dragging
+        a.platform.held = False                          # released, event lost
+        self.cross(a)
+
+    def test_slow_mouse_takes_control_back(self):
+        a, b = self.pair()
+        self.cross(a)
+        self.assertTrue(wait_for(lambda: b.controller == "aaa"))
+        for _ in range(10):
+            b.on_move(500, 500, 1, 0)
+        self.assertIsNone(b.controller)
+        self.assertTrue(wait_for(lambda: a.target is None))
+
+    def test_only_newest_position_is_sent_and_order_is_kept(self):
+        a, b = self.pair()
+        self.cross(a)
+        for _ in range(500):
+            a.on_move(0, 0, 1, 0)
+        a.on_key(0x04, True)
+        self.assertTrue(wait_for(lambda: ("key", 0x04, True) in b.platform.events))
+        events = b.platform.events
+        before = [e for e in events[:events.index(("key", 0x04, True))] if e[0] == "move"]
+        self.assertEqual(before[-1][1], a.cursor[0])
+
+    def test_addresses_are_shown(self):
+        a, _ = self.pair()
+        ips = {m["id"]: m["ips"] for m in a.status()["machines"]}
+        self.assertEqual(ips["bbb"], ["127.0.0.1"])
+
     def test_wrong_code_is_refused(self):
         a = self.make("aaa")
         self.make("bbb", code="ZZZZ-ZZZZ-ZZZZ-ZZZZ", peers=[a.net.port])

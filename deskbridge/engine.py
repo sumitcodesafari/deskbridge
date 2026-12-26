@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import keys, layout
+from . import addresses, keys, layout
 from .net import Network
 
 log = logging.getLogger("deskbridge.engine")
@@ -32,6 +32,8 @@ class Engine:
         self._clip_hash = None
         self._clip_lock = threading.Lock()
         self._no_switch_until = 0.0
+        self._touch = (0.0, 0)      # when, and how far, the local mouse moved
+        self._monitors = None
         self._stop = threading.Event()
         self._remember_self()
 
@@ -63,6 +65,10 @@ class Engine:
                     self._release_injected()
                 self.net.drop_all()
             last = now
+            monitors = [list(m) for m in self.platform.monitors()]
+            if monitors != self._monitors:      # screen added, removed or resized
+                self._monitors = monitors
+                self.net.broadcast({"t": "monitors", "monitors": monitors})
             try:
                 with self._clip_lock:
                     self.check_clipboard()
@@ -155,7 +161,11 @@ class Engine:
                 self._receive_clipboard(msg, blob)
             return
         with self.lock:
-            if kind == "layout":
+            if kind == "monitors":
+                link = self.net.links.get(peer_id)
+                if link:
+                    link.info["monitors"] = msg["monitors"]
+            elif kind == "layout":
                 if self._merge_layout(msg["layout"]):
                     self.net.broadcast({"t": "layout", "layout": self.config["layout"]})
             elif kind == "enter":
@@ -244,6 +254,7 @@ class Engine:
             self._leave_target()
         else:
             self.platform.grab()
+        log.info("mouse left by the %s edge to %s", edge, info.get("name"))
         self._enter(other, *point)
         return True
 
@@ -252,14 +263,19 @@ class Engine:
         with self.lock:
             if self.target is None:
                 if self.controller:
-                    if abs(dx) + abs(dy) < 3:
+                    now = time.monotonic()
+                    when, travelled = self._touch
+                    travelled = abs(dx) + abs(dy) + (travelled if now - when < 0.5 else 0)
+                    self._touch = (now, travelled)
+                    if travelled < 8:       # ignore a resting hand on a touchpad
                         return False
                     # Someone at this computer touched the mouse: they take over.
                     self.net.send(self.controller, {"t": "takeback"})
                     self._release_injected()
-                    return False
                 if self.local_buttons:      # do not switch while dragging
-                    return False
+                    if self.platform.mouse_held():
+                        return False
+                    self.local_buttons.clear()      # a release was missed
                 monitors = self.platform.monitors()
                 edge = layout.pushed_edge(monitors, x, y, dx, dy)
                 return bool(edge) and self._switch(edge, monitors, x, y)
@@ -349,7 +365,13 @@ class Engine:
             machines = []
             for node_id, cell in data["positions"].items():
                 info = self._peer(node_id)
+                link = self.net.links.get(node_id)
+                if node_id == me:
+                    ips = addresses.local()
+                else:
+                    ips = [link.peer_ip] if info and link else []
                 machines.append({
+                    "ips": ips,
                     "id": node_id, "name": data["names"].get(node_id, "computer"),
                     "cell": cell, "me": node_id == me,
                     "online": node_id == me or info is not None,

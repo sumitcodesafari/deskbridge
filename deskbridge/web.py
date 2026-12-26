@@ -5,7 +5,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import autostart
+from . import __version__, addresses, autostart
 from .config import new_pairing_code, normalize_code
 
 UI_PORT = 24872
@@ -44,6 +44,8 @@ class Server:
             "autostart": autostart.enabled(),
             "autostart_supported": autostart.supported(),
             "port": config["port"],
+            "addresses": addresses.local(),
+            "version": __version__,
         })
 
     def apply(self, path, body):

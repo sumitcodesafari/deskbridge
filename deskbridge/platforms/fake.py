@@ -8,12 +8,16 @@ class Fake:
         self.events = []
         self.clipboard = None
         self.grabbed = False
+        self.held = True
 
     def start(self, engine):
         pass
 
     def stop(self):
         pass
+
+    def mouse_held(self):
+        return self.held
 
     def monitors(self):
         return self._monitors

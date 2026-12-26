@@ -34,7 +34,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -r requirements.txt pyinstaller
       - name: Check the system code loads
-        run: python -c "from deskbridge import platforms; p = platforms.load(); print(p.monitors()); p.set_clipboard('text', b'ok'); print(p.get_clipboard())"
+        run: python -c "from deskbridge import platforms; p = platforms.load(); print(p.monitors()); p.set_clipboard('text', b'ok'); print(p.get_clipboard(), p.mouse_held())"
       - name: Build (Windows)
         if: runner.os == 'Windows'
         run: >

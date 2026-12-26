@@ -7,7 +7,7 @@ import time
 import AppKit
 import objc
 import Quartz as Q
-from Foundation import NSData
+from Foundation import NSData, NSProcessInfo
 from PIL import Image
 
 from .. import keys
@@ -57,6 +57,10 @@ class Mac:
                     "Accessibility and Input Monitoring. It connects by itself after that.")
         return ""
 
+    def mouse_held(self):
+        state = Q.kCGEventSourceStateCombinedSessionState
+        return any(Q.CGEventSourceButtonState(state, n) for n in range(5))
+
     def monitors(self):
         if time.monotonic() - self._monitors_at > 2:
             _, ids, count = Q.CGGetActiveDisplayList(16, None, None)
@@ -93,6 +97,10 @@ class Mac:
     # -- capture -----------------------------------------------------------
     def start(self, engine):
         self._engine = engine
+        # Stop macOS "App Nap" from slowing down this background app.
+        # 0x00EFFFFF: user initiated, may still idle-sleep. 0xFF00000000: low latency.
+        self._activity = NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
+            0x00EFFFFF | 0xFF00000000, "Sharing keyboard and mouse")
         try:    # show the permission prompt the first time
             from ApplicationServices import (AXIsProcessTrustedWithOptions,
                                              kAXTrustedCheckOptionPrompt)

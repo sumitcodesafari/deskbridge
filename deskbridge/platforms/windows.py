@@ -79,6 +79,7 @@ _declare(user32, "CreateWindowExW", w.HWND, w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWO
          ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
          w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID)
 _declare(user32, "DestroyWindow", w.BOOL, w.HWND)
+_declare(user32, "GetAsyncKeyState", ctypes.c_short, ctypes.c_int)
 _declare(user32, "EmptyClipboard", w.BOOL)
 _declare(user32, "GetClipboardData", w.HANDLE, w.UINT)
 _declare(user32, "SetClipboardData", w.HANDLE, w.UINT, w.HANDLE)
@@ -89,6 +90,14 @@ _declare(kernel32, "GlobalAlloc", w.HGLOBAL, w.UINT, ctypes.c_size_t)
 _declare(kernel32, "GlobalLock", ctypes.c_void_p, w.HGLOBAL)
 _declare(kernel32, "GlobalUnlock", w.BOOL, w.HGLOBAL)
 _declare(kernel32, "GlobalSize", ctypes.c_size_t, w.HGLOBAL)
+
+
+def _physical_pixels():
+    """Make this thread see real pixels, even with different scaling per screen."""
+    function = getattr(user32, "SetThreadDpiAwarenessContext", None)
+    if function:
+        function.argtypes, function.restype = [ctypes.c_void_p], ctypes.c_void_p
+        function(ctypes.c_void_p(-4))
 
 
 class Windows:
@@ -102,6 +111,7 @@ class Windows:
         self._engine = None
         self._grabbed = False
         self._park = (0, 0)
+        self._grabbed_at = 0.0
         self._monitors = []
         self._monitors_at = 0.0
         self._clip_seq = None
@@ -113,7 +123,11 @@ class Windows:
     def warning(self):
         return ""
 
+    def mouse_held(self):
+        return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (1, 2, 4, 5, 6))
+
     def monitors(self):
+        _physical_pixels()
         if time.monotonic() - self._monitors_at > 2:
             found = []
 
@@ -138,6 +152,7 @@ class Windows:
             user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
 
     def _hooks(self):
+        _physical_pixels()
         self._thread_id = kernel32.GetCurrentThreadId()
         self._keyboard_proc = HOOKPROC(self._on_keyboard)
         self._mouse_proc = HOOKPROC(self._on_mouse)
@@ -187,12 +202,15 @@ class Windows:
         engine = self._engine
         if message == WM_MOUSEMOVE:
             x, y = event.pt.x, event.pt.y
+            now = w.POINT()
+            user32.GetCursorPos(ctypes.byref(now))
+            dx, dy = x - now.x, y - now.y
             if self._grabbed:
-                dx, dy = x - self._park[0], y - self._park[1]
+                # Events made just before the pointer was parked would jump.
+                fresh = time.monotonic() - self._grabbed_at < 0.1
+                if (fresh and abs(dx) + abs(dy) > 300) or not (dx or dy):
+                    return True
             else:
-                now = w.POINT()
-                user32.GetCursorPos(ctypes.byref(now))
-                dx, dy = x - now.x, y - now.y
                 rect = self._rect_at(now.x, now.y)
                 x = min(max(x, rect[0]), rect[0] + rect[2] - 1)
                 y = min(max(y, rect[1]), rect[1] + rect[3] - 1)
@@ -220,6 +238,7 @@ class Windows:
         rect = self._rect_at(0, 0)
         self._park = (rect[0] + rect[2] // 2, rect[1] + rect[3] // 2)
         self._grabbed = True
+        self._grabbed_at = time.monotonic()
         user32.SetCursorPos(*self._park)
 
     def release(self, at=None):
@@ -236,6 +255,7 @@ class Windows:
         self._send(item)
 
     def move_cursor(self, x, y, buttons=()):
+        _physical_pixels()
         left, top = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)
         width, height = user32.GetSystemMetrics(78), user32.GetSystemMetrics(79)
         ax = int((x - left) * 65535 / max(width - 1, 1))

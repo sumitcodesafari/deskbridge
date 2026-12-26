@@ -51,6 +51,7 @@ class Link:
         self.sock = sock
         self.outgoing = outgoing
         self.peer_id = None
+        self.peer_ip = sock.getpeername()[0]
         self.info = {}
         self.closed = threading.Event()
         self._queue = queue.Queue(maxsize=2000)
@@ -99,12 +100,23 @@ class Link:
             self.close()
 
     def writer(self):
+        held = None
         try:
             while not self.closed.is_set():
-                try:
-                    message, blob = self._queue.get(timeout=HEARTBEAT)
-                except queue.Empty:
-                    message, blob = {"t": "ping"}, b""
+                if held:
+                    (message, blob), held = held, None
+                else:
+                    try:
+                        message, blob = self._queue.get(timeout=HEARTBEAT)
+                    except queue.Empty:
+                        message, blob = {"t": "ping"}, b""
+                # Only the newest of several waiting mouse positions matters.
+                while message["t"] == "move" and not self._queue.empty():
+                    following = self._queue.get_nowait()
+                    if following[0]["t"] != "move":
+                        held = following
+                        break
+                    message, blob = following
                 self.write_now(message, blob)
         except OSError:
             pass
