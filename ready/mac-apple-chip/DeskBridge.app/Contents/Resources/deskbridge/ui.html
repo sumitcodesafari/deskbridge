@@ -40,11 +40,15 @@ button.main{background:var(--accent);border-color:var(--accent);color:#fff}
     <h2>Screen arrangement</h2>
     <p>Drag each computer to where it sits on your desk (or click it, then click an empty place). The mouse crosses between boxes that touch side by side or top to bottom.</p>
     <div id="grid"></div>
+    <label for="source">Which keyboard and mouse do you want to use?</label>
+    <select id="source" style="width:100%;padding:8px;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px"></select>
+    <p id="screens" style="margin:10px 0 0;font-size:13px"></p>
   </section>
 
   <section>
     <h2>Pairing</h2>
     <p>Use the same code on every computer. Keep it private: anyone who has it can control your computers.</p>
+    <p>This computer's IP address: <strong id="myip"></strong><br><span id="version"></span></p>
     <label for="code">Pairing code</label>
     <input type="text" id="code" autocomplete="off" spellcheck="false">
     <label for="name">Name of this computer</label>
@@ -94,7 +98,7 @@ function place(id, col, row) {
 }
 let lastGrid = "";
 function renderGrid() {
-  const key = JSON.stringify([state.machines, picked]);
+  const key = JSON.stringify([state.machines, picked, state.source, state.target, state.controller]);
   if (key === lastGrid) return;
   lastGrid = key;
   const cols = state.machines.map(m => m.cell[0]), rows = state.machines.map(m => m.cell[1]);
@@ -122,7 +126,17 @@ function renderGrid() {
       const info = document.createElement("small");
       const dot = document.createElement("b"); dot.textContent = m.online ? "● " : "○ ";
       info.append(dot, (m.me ? "This computer" : m.online ? "Connected" : "Offline") + (m.os ? " · " + (m.os === "mac" ? "macOS" : "Windows") : ""));
-      pc.append(name, info);
+      const ip = document.createElement("small"); ip.textContent = m.ips.join(", ");
+      pc.append(name, info, ip);
+      const usesInput = state.source ? state.source === m.id : true;
+      if (usesInput) {
+        const tag = document.createElement("small"); tag.textContent = "⌨ Keyboard and mouse can be used";
+        pc.append(tag);
+      }
+      if (state.target === m.id || (m.me && state.controller)) {
+        const now = document.createElement("small"); now.textContent = "▶ Being controlled now";
+        pc.append(now);
+      }
       if (!m.online) {
         const b = document.createElement("button"); b.textContent = "Remove";
         b.onclick = e => { e.stopPropagation(); send("/api/forget", {id: m.id}); };
@@ -143,7 +157,17 @@ function render() {
   $("warning").textContent = state.warning;
   $("warning").hidden = !state.warning;
   renderGrid();
+  $("screens").textContent = state.screens;
+  const list = $("source");
+  if (document.activeElement !== list) {
+    list.textContent = "";
+    list.add(new Option("Any computer", ""));
+    state.machines.forEach(m => list.add(new Option("Only " + m.name, m.id)));
+    list.value = state.source;
+  }
   const s = state.settings;
+  $("myip").textContent = s.addresses.join(", ") || "not connected to a network";
+  $("version").textContent = "DeskBridge " + s.version;
   if (!filled) {
     $("code").value = s.pairing_code; $("name").value = s.name; $("hosts").value = s.manual_hosts.join("\n");
     filled = true;
@@ -151,6 +175,7 @@ function render() {
   for (const f of ["share_clipboard", "swap_cmd_ctrl", "autostart"]) $(f).checked = s[f];
   $("autolabel").hidden = !s.autostart_supported;
 }
+$("source").onchange = e => { e.target.blur(); send("/api/source", {id: e.target.value}); };
 $("save").onclick = () => send("/api/settings", {pairing_code: $("code").value, name: $("name").value, manual_hosts: $("hosts").value.split("\n")});
 $("newcode").onclick = () => { if (confirm("Other computers will disconnect until you enter the new code on them. Continue?")) send("/api/new-code", {}); };
 for (const f of ["share_clipboard", "swap_cmd_ctrl", "autostart"]) $(f).onchange = e => send("/api/settings", {[f]: e.target.checked});
