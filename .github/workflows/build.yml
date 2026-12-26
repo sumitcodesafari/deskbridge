@@ -22,6 +22,7 @@ jobs:
   build:
     needs: test
     strategy:
+      fail-fast: false      # one failed system must not cancel the others
       matrix:
         include:
           - { os: windows-latest, name: windows }
@@ -32,7 +33,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -r requirements.txt pyinstaller
+      # Ready-made encryption library only: a locally compiled one breaks the Intel app.
+      - run: pip install --only-binary=cryptography -r requirements.txt pyinstaller
       - name: Check the system code loads
         run: python -c "from deskbridge import platforms; p = platforms.load(); print(p.monitors()); p.set_clipboard('text', b'ok'); print(p.get_clipboard(), p.mouse_held())"
       - name: Build (Windows)
