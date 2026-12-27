@@ -4,6 +4,7 @@ import os
 import secrets
 import socket
 import sys
+import threading
 import uuid
 from pathlib import Path
 
@@ -37,6 +38,7 @@ def defaults():
         "pairing_code": new_pairing_code(),
         "port": 24870,
         "manual_hosts": [],
+        "last_hosts": {},
         "share_clipboard": True,
         "swap_cmd_ctrl": True,
         "notifications": True,
@@ -48,6 +50,7 @@ class Config:
     def __init__(self, directory=None):
         self.path = Path(directory or config_dir()) / "config.json"
         self.data = defaults()
+        self._lock = threading.Lock()
         try:
             self.data.update(json.loads(self.path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
@@ -55,6 +58,10 @@ class Config:
         self.save()
 
     def save(self):
+        with self._lock:
+            self._write()
+
+    def _write(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")

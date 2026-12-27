@@ -1,4 +1,5 @@
 """This computer's network addresses, for showing in the settings page."""
+import logging
 import re
 import socket
 import subprocess
@@ -24,8 +25,8 @@ def _find():
         else:
             found += [item[4][0] for item in
                       socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as error:
+        logging.getLogger("deskbridge.addresses").info("could not list addresses: %r", error)
     return [ip for ip in dict.fromkeys(found)
             if not ip.startswith(("127.", "169.254.", "0."))]
 

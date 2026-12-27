@@ -244,6 +244,14 @@ class Links(unittest.TestCase):
             a.on_move(0, 0, 1, 0)       # single pixels must not be lost
         self.assertEqual(a.cursor[0] - start, 50)
 
+    def test_reconnects_from_memory_without_discovery(self):
+        a, b = self.pair()
+        self.assertEqual(b.config["last_hosts"]["aaa"], ["127.0.0.1", a.net.port])
+        b.config["manual_hosts"] = []
+        old = b.net.links["aaa"]
+        old.close("test")
+        self.assertTrue(wait_for(lambda: b.net.links.get("aaa") not in (None, old)))
+
     def test_wrong_code_is_refused(self):
         a = self.make("aaa")
         self.make("bbb", code="ZZZZ-ZZZZ-ZZZZ-ZZZZ", peers=[a.net.port])

@@ -60,6 +60,7 @@ class Engine:
 
     def _watch(self):
         last = time.time()
+        known, checked = None, 0.0
         while not self._stop.wait(0.5):
             now = time.time()
             if now - last > 5:      # the computer slept: start the links again
@@ -69,6 +70,12 @@ class Engine:
                     self._release_injected()
                 self.net.drop_all()
             last = now
+            if now - checked > 10:              # for troubleshooting
+                checked = now
+                found = addresses.local()
+                if found != known:
+                    known = found
+                    log.info("this computer's addresses: %s", ", ".join(found) or "NONE")
             monitors = [list(m) for m in self.platform.monitors()]
             if monitors != self._monitors:      # screen added, removed or resized
                 self._monitors = monitors

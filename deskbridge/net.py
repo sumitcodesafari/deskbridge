@@ -21,7 +21,7 @@ log = logging.getLogger("deskbridge.net")
 MAGIC = b"DBR1"
 DISCOVERY_PORT = 24871
 HEARTBEAT = 1.0
-TIMEOUT = 4.0
+TIMEOUT = 10.0           # Wi-Fi can pause for several seconds
 MAX_FRAME = 40 * 1024 * 1024
 
 
@@ -54,6 +54,7 @@ class Link:
         self.peer_ip = sock.getpeername()[0]
         self.info = {}
         self.closed = threading.Event()
+        self.reason = ""             # why this side closed it
         self._queue = queue.Queue(maxsize=2000)
         sock.settimeout(TIMEOUT)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -97,7 +98,7 @@ class Link:
         try:
             self._queue.put_nowait((message, blob))
         except queue.Full:
-            self.close()
+            self.close("sending fell too far behind")
 
     def writer(self):
         held = None
@@ -118,13 +119,14 @@ class Link:
                         break
                     message, blob = following
                 self.write_now(message, blob)
-        except OSError:
-            pass
+        except OSError as error:
+            self.close(f"sending failed: {error!r}")
         finally:
             self.close()
 
-    def close(self):
+    def close(self, reason=""):
         if not self.closed.is_set():
+            self.reason = reason
             self.closed.set()
             try:
                 self.sock.shutdown(socket.SHUT_RDWR)
@@ -146,6 +148,7 @@ class Network:
         self.status = ""
         self._lock = threading.Lock()
         self._dialing = set()
+        self._dial_errors = {}
         self._stop = threading.Event()
         self.set_code(config["pairing_code"])
 
@@ -181,7 +184,7 @@ class Network:
 
     def drop_all(self):
         for link in list(getattr(self, "links", {}).values()):
-            link.close()
+            link.close("restarting all links")
 
     def send(self, peer_id, message, blob=b""):
         link = self.links.get(peer_id)
@@ -209,6 +212,10 @@ class Network:
         for node_id, (host, port, when) in list(self.seen.items()):
             if node_id not in self.links and now - when < 3600:
                 yield (host, port)
+        # Where paired computers were last time, in case discovery is not working.
+        for node_id, (host, port) in list(self.config["last_hosts"].items()):
+            if node_id not in self.links and node_id in self.config["layout"]["positions"]:
+                yield (host, port)
         for entry in self.config["manual_hosts"]:
             host, _, port = entry.strip().partition(":")
             if not host:
@@ -227,9 +234,12 @@ class Network:
     def _dial(self, address):
         try:
             sock = socket.create_connection(address, timeout=3)
+            self._dial_errors.pop(address, None)
             self._run_link(sock, True, address)
-        except OSError:
-            pass
+        except OSError as error:
+            if self._dial_errors.get(address) != repr(error):   # only when it changes
+                self._dial_errors[address] = repr(error)
+                log.info("cannot reach %s:%s: %r", *address, error)
         finally:
             self._dialing.discard(address)
 
@@ -239,7 +249,7 @@ class Network:
         try:
             link = Link(sock, self._master, outgoing)
             my_id = self.config["node_id"]
-            link.write_now(dict(self.hello(), t="hello"))
+            link.write_now(dict(self.hello(), t="hello", port=self.port))
             message, _ = link.read()
             if message.get("t") != "hello" or message["id"] == my_id:
                 return
@@ -255,8 +265,13 @@ class Network:
                 self.links[link.peer_id] = link
                 registered = True
             if old:
-                old.close()
+                old.close("replaced by a newer connection")
             self.status = ""
+            log.info("connected to %s at %s", link.info.get("name"), link.peer_ip)
+            seen_at = [link.peer_ip, int(link.info.get("port", 24870))]
+            if self.config["last_hosts"].get(link.peer_id) != seen_at:
+                self.config["last_hosts"] = dict(self.config["last_hosts"],
+                                                 **{link.peer_id: seen_at})
             threading.Thread(target=link.writer, daemon=True).start()
             self.on_up(link.peer_id, link.info)
             while not link.closed.is_set():
@@ -264,7 +279,7 @@ class Network:
                 if message.get("t") != "ping":
                     self.on_message(link.peer_id, message, blob)
         except (OSError, ValueError, KeyError) as error:
-            log.info("link ended: %r", error)
+            log.info("link ended: %s", link.reason if link and link.reason else repr(error))
         except Exception as error:  # includes a wrong pairing code (InvalidTag)
             if type(error).__name__ == "InvalidTag":
                 self.status = "A computer tried to connect with a different pairing code."
