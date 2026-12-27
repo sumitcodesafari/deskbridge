@@ -8,7 +8,7 @@ from ctypes import wintypes as w
 
 from PIL import Image
 
-from .. import keys
+from .. import clip as rules, keys
 
 log = logging.getLogger("deskbridge.windows")
 
@@ -28,7 +28,7 @@ BUTTON_MESSAGES = {0x201: ("left", True), 0x202: ("left", False),
                    0x207: ("middle", True), 0x208: ("middle", False)}
 BUTTON_FLAGS = {"left": (0x2, 0x4), "right": (0x8, 0x10), "middle": (0x20, 0x40),
                 "x1": (0x80, 0x100), "x2": (0x80, 0x100)}
-CF_UNICODETEXT, CF_DIB = 13, 8
+CF_UNICODETEXT, CF_DIB, CF_HDROP = 13, 8, 15
 
 
 class KBDLL(ctypes.Structure):
@@ -328,13 +328,23 @@ class Windows:
         if not self._open_clipboard():
             return None
         try:
+            files = self._copied_files()
             text = self._read(CF_UNICODETEXT)
             png = None if text else self._read(self._png)
             dib = None if text or png else self._read(CF_DIB)
         finally:
             user32.CloseClipboard()
         clip = None
-        if text:
+        if len(files) == 1 and rules.is_image_file(files[0]):     # copied in Explorer
+            try:
+                out = io.BytesIO()
+                Image.open(files[0]).save(out, "PNG")
+                clip = ("image", out.getvalue())
+            except Exception:
+                log.exception("could not read the copied picture")
+        if clip:
+            pass
+        elif text:
             clean = text.decode("utf-16-le", "ignore").split("\0")[0].replace("\r\n", "\n")
             clip = ("text", clean.encode("utf-8"))
         elif png:
@@ -346,6 +356,20 @@ class Windows:
                 log.exception("could not read the copied image")
         self._clip_seq, self._clip = sequence, clip
         return clip
+
+    def _copied_files(self):
+        handle = user32.GetClipboardData(CF_HDROP)
+        if not handle:
+            return []
+        query = ctypes.windll.shell32.DragQueryFileW
+        query.argtypes = [w.HANDLE, w.UINT, w.LPWSTR, w.UINT]
+        query.restype = w.UINT
+        paths = []
+        for index in range(query(handle, 0xFFFFFFFF, None, 0)):
+            buffer = ctypes.create_unicode_buffer(query(handle, index, None, 0) + 1)
+            query(handle, index, buffer, len(buffer))
+            paths.append(buffer.value)
+        return paths
 
     def set_clipboard(self, kind, data):
         # Windows needs an owner window before it accepts clipboard data.

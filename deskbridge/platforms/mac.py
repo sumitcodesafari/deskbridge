@@ -7,10 +7,10 @@ import time
 import AppKit
 import objc
 import Quartz as Q
-from Foundation import NSData, NSProcessInfo
+from Foundation import NSData, NSProcessInfo, NSURL
 from PIL import Image
 
-from .. import keys
+from .. import clip as rules, keys
 
 log = logging.getLogger("deskbridge.mac")
 
@@ -259,21 +259,32 @@ class Mac:
         if count == self._clip_count:
             return self._clip
         clip = None
+        files = self._copied_files(board)
         text = board.stringForType_(AppKit.NSPasteboardTypeString)
-        if text:
+        if len(files) == 1 and rules.is_image_file(files[0]):
+            # Finder also offers the file name as text and its icon as a picture.
+            png = _file_to_png(files[0])
+            if png:
+                clip = ("image", png)
+        if not clip and text and not rules.is_link(str(text)):
             clip = ("text", str(text).encode("utf-8"))
-        else:
-            data = board.dataForType_(AppKit.NSPasteboardTypePNG)
-            if data:
-                clip = ("image", bytes(data))
+        if not clip and not files:
+            png = board.dataForType_(AppKit.NSPasteboardTypePNG)
+            if png:
+                clip = ("image", bytes(png))
             else:
-                data = board.dataForType_(AppKit.NSPasteboardTypeTIFF)
-                if data:
-                    out = io.BytesIO()
-                    Image.open(io.BytesIO(bytes(data))).save(out, "PNG")
-                    clip = ("image", out.getvalue())
+                tiff = board.dataForType_(AppKit.NSPasteboardTypeTIFF)
+                if tiff:
+                    clip = ("image", _tiff_to_png(bytes(tiff)))
+        if not clip and text:
+            clip = ("text", str(text).encode("utf-8"))
         self._clip_count, self._clip = count, clip
         return clip
+
+    def _copied_files(self, board):
+        urls = board.readObjectsForClasses_options_(
+            [NSURL], {AppKit.NSPasteboardURLReadingFileURLsOnlyKey: True})
+        return [str(url.path()) for url in urls or []]
 
     def set_clipboard(self, kind, data):
         with objc.autorelease_pool():
@@ -287,3 +298,19 @@ class Mac:
         else:
             board.setData_forType_(NSData.dataWithBytes_length_(data, len(data)),
                                    AppKit.NSPasteboardTypePNG)
+
+
+def _tiff_to_png(data):
+    out = io.BytesIO()
+    Image.open(io.BytesIO(data)).save(out, "PNG")
+    return out.getvalue()
+
+
+def _file_to_png(path):
+    """macOS reads every common format here, including iPhone HEIC photos."""
+    try:
+        image = AppKit.NSImage.alloc().initWithContentsOfFile_(path)
+        return _tiff_to_png(bytes(image.TIFFRepresentation())) if image else None
+    except Exception:
+        log.exception("could not read the copied picture")
+        return None
