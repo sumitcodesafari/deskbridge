@@ -103,6 +103,7 @@ input[type=text],textarea,select{width:100%;padding:9px 11px;border:1px solid va
       <label class="toggle">Share copy and paste (text and images)<input type="checkbox" id="share_clipboard"></label>
       <label class="toggle">Cmd on Mac works as Ctrl on Windows<input type="checkbox" id="swap_cmd_ctrl"></label>
       <label class="toggle">Notify when a computer connects or disconnects<input type="checkbox" id="notifications"></label>
+      <label class="toggle">Stay awake while another computer is connected (screen can still turn off)<input type="checkbox" id="keep_awake"></label>
       <label class="toggle" id="autolabel">Start when this computer turns on (minimised)<input type="checkbox" id="autostart"></label>
     </div>
     <p>Stuck on another computer? Press Ctrl + Alt + Shift + Esc.<br>Closing the window quits DeskBridge. Minimise it to keep sharing.</p>
@@ -115,7 +116,7 @@ const token = location.hash.slice(1) || sessionStorage.getItem("t") || "";
 if (location.hash) { sessionStorage.setItem("t", token); history.replaceState(null, "", "/"); }
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-const TOGGLES = ["share_clipboard", "swap_cmd_ctrl", "notifications", "autostart"];
+const TOGGLES = ["share_clipboard", "swap_cmd_ctrl", "notifications", "keep_awake", "autostart"];
 let state, picked = null, stopped = false, online = null;
 const filled = {};
 
