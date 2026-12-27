@@ -252,6 +252,15 @@ class Links(unittest.TestCase):
         old.close("test")
         self.assertTrue(wait_for(lambda: b.net.links.get("aaa") not in (None, old)))
 
+    def test_stays_awake_only_while_connected_and_wakes_the_screen(self):
+        a, b = self.pair()
+        self.assertTrue(wait_for(lambda: a.platform.awake and b.platform.awake))
+        self.cross(a)
+        self.assertTrue(wait_for(lambda: b.platform.woken == 1))
+        a.stop()
+        self.engines.remove(a)
+        self.assertTrue(wait_for(lambda: not b.platform.awake))
+
     def test_wrong_code_is_refused(self):
         a = self.make("aaa")
         self.make("bbb", code="ZZZZ-ZZZZ-ZZZZ-ZZZZ", peers=[a.net.port])

@@ -85,6 +85,7 @@ _declare(user32, "GetClipboardData", w.HANDLE, w.UINT)
 _declare(user32, "SetClipboardData", w.HANDLE, w.UINT, w.HANDLE)
 _declare(user32, "GetClipboardSequenceNumber", w.DWORD)
 _declare(user32, "RegisterClipboardFormatW", w.UINT, w.LPCWSTR)
+_declare(kernel32, "SetThreadExecutionState", w.DWORD, w.DWORD)
 _declare(kernel32, "GetModuleHandleW", w.HMODULE, w.LPCWSTR)
 _declare(kernel32, "GlobalAlloc", w.HGLOBAL, w.UINT, ctypes.c_size_t)
 _declare(kernel32, "GlobalLock", ctypes.c_void_p, w.HGLOBAL)
@@ -109,6 +110,7 @@ class Windows:
         except (AttributeError, OSError):
             user32.SetProcessDPIAware()
         self._engine = None
+        self._awake = False
         self._grabbed = False
         self._park = (0, 0)
         self._grabbed_at = 0.0
@@ -125,6 +127,17 @@ class Windows:
 
     def mouse_held(self):
         return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (1, 2, 4, 5, 6))
+
+    def keep_awake(self, on):
+        # Always called from the same thread, which Windows requires for this.
+        if on != self._awake:
+            self._awake = on
+            # ES_CONTINUOUS, plus ES_SYSTEM_REQUIRED while wanted
+            kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
+
+    def wake_display(self):
+        kernel32.SetThreadExecutionState(0x00000002)    # ES_DISPLAY_REQUIRED
+        self._mouse(0x0001)                             # a zero-distance move
 
     def monitors(self):
         _physical_pixels()

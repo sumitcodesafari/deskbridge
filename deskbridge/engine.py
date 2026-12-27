@@ -70,6 +70,10 @@ class Engine:
                     self._release_injected()
                 self.net.drop_all()
             last = now
+            try:    # stay reachable while another computer is connected
+                self.platform.keep_awake(self.config["keep_awake"] and bool(self.net.links))
+            except Exception:
+                log.exception("keep awake failed")
             if now - checked > 10:              # for troubleshooting
                 checked = now
                 found = addresses.local()
@@ -190,6 +194,7 @@ class Engine:
                 if self.controller != peer_id:
                     self._release_injected()
                 self.controller = peer_id
+                self.platform.wake_display()    # the screen may have turned off
                 self.platform.move_cursor(msg["x"], msg["y"])
             elif kind == "takeback":
                 if self.target == peer_id:

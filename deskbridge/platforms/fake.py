@@ -8,6 +8,8 @@ class Fake:
         self.events = []
         self.clipboard = None
         self.grabbed = False
+        self.awake = False
+        self.woken = 0
         self.held = True
 
     def start(self, engine):
@@ -18,6 +20,12 @@ class Fake:
 
     def mouse_held(self):
         return self.held
+
+    def keep_awake(self, on):
+        self.awake = on
+
+    def wake_display(self):
+        self.woken += 1
 
     def monitors(self):
         return self._monitors

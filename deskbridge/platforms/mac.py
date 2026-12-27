@@ -1,6 +1,8 @@
 """macOS input capture, injection and clipboard through Quartz and AppKit."""
 import io
 import logging
+import os
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -41,6 +43,8 @@ class Mac:
 
     def __init__(self):
         self._engine = None
+        self._awake = None          # the running 'caffeinate' helper
+        self._woke_at = 0.0
         self._loop = None
         self._tap = None
         self._grabbed = False
@@ -66,6 +70,21 @@ class Mac:
     def mouse_held(self):
         state = Q.kCGEventSourceStateCombinedSessionState
         return any(Q.CGEventSourceButtonState(state, n) for n in range(5))
+
+    def keep_awake(self, on):
+        running = self._awake is not None and self._awake.poll() is None
+        if on and not running:
+            # -i: no idle sleep. -w: the helper ends if DeskBridge ends.
+            self._awake = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
+        elif not on and running:
+            self._awake.terminate()
+            self._awake = None
+
+    def wake_display(self):
+        if time.monotonic() - self._woke_at > 2:
+            self._woke_at = time.monotonic()
+            # -u tells macOS the user is active, which turns the screen on.
+            subprocess.Popen(["/usr/bin/caffeinate", "-u", "-t", "5"])
 
     def monitors(self):
         if time.monotonic() - self._monitors_at > 2:
@@ -117,6 +136,7 @@ class Mac:
         threading.Thread(target=self._run, daemon=True).start()
 
     def stop(self):
+        self.keep_awake(False)
         if self._loop:
             Q.CFRunLoopStop(self._loop)
 

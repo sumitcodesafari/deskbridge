@@ -42,6 +42,7 @@ def defaults():
         "share_clipboard": True,
         "swap_cmd_ctrl": True,
         "notifications": True,
+        "keep_awake": True,
         "layout": {"version": 0, "positions": {}, "names": {}},
     }
 

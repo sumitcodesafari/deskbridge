@@ -43,6 +43,7 @@ class Server:
             "share_clipboard": config["share_clipboard"],
             "swap_cmd_ctrl": config["swap_cmd_ctrl"],
             "notifications": config["notifications"],
+            "keep_awake": config["keep_awake"],
             "autostart": autostart.enabled(),
             "autostart_supported": autostart.supported(),
             "port": config["port"],
@@ -84,7 +85,7 @@ class Server:
                 engine.set_positions(data["positions"])
             if "manual_hosts" in body:
                 config["manual_hosts"] = [h.strip() for h in body["manual_hosts"] if h.strip()]
-            for flag in ("share_clipboard", "swap_cmd_ctrl", "notifications"):
+            for flag in ("share_clipboard", "swap_cmd_ctrl", "notifications", "keep_awake"):
                 if flag in body:
                     config[flag] = bool(body[flag])
             if "autostart" in body:
