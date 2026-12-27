@@ -15,6 +15,18 @@ def is_image_file(path):
         return False
 
 
+def problem(path):
+    """Why this picture file cannot be sent, or "" if it can be opened."""
+    try:
+        with open(path, "rb") as handle:
+            handle.read(16)
+        if Path(path).stat().st_size > MAX_FILE:
+            return "the file is larger than 25 MB"
+        return ""
+    except OSError as error:
+        return error.strerror or repr(error)
+
+
 def is_link(text):
     """Browsers put an image's address next to the image itself."""
     text = text.strip()

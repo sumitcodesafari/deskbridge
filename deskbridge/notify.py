@@ -44,6 +44,9 @@ class Notices:
             self._timers[peer_id] = timer
         timer.start()
 
+    def warn(self, text):
+        self._say(text)
+
     def _say(self, text):
         if self.config["notifications"]:
             try:

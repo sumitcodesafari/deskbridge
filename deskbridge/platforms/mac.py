@@ -3,6 +3,7 @@ import io
 import logging
 import threading
 import time
+from pathlib import Path
 
 import AppKit
 import objc
@@ -260,12 +261,27 @@ class Mac:
             return self._clip
         clip = None
         files = self._copied_files(board)
+        if not files and board.stringForType_(AppKit.NSPasteboardTypeFileURL):
+            log.warning("a file was copied but its location could not be read")
         text = board.stringForType_(AppKit.NSPasteboardTypeString)
-        if len(files) == 1 and rules.is_image_file(files[0]):
+        picture = len(files) == 1 and Path(files[0]).suffix.lower() in rules.IMAGE_TYPES
+        if files:
+            log.info("copied %d file(s): %s", len(files), ", ".join(files)[:400])
+        if picture:
             # Finder also offers the file name as text and its icon as a picture.
-            png = _file_to_png(files[0])
+            reason = rules.problem(files[0])
+            png = None if reason else _file_to_png(files[0])
             if png:
+                log.info("sending the picture (%d KB)", len(png) // 1024)
                 clip = ("image", png)
+            else:
+                reason = reason or "macOS could not decode it"
+                log.warning("cannot send %s: %s", files[0], reason)
+                if self._engine:
+                    self._engine.notices.warn(f"Could not send the picture: {reason}")
+                # Sending just the file name would only be confusing.
+                self._clip_count, self._clip = count, None
+                return None
         if not clip and text and not rules.is_link(str(text)):
             clip = ("text", str(text).encode("utf-8"))
         if not clip and not files:
@@ -284,7 +300,7 @@ class Mac:
     def _copied_files(self, board):
         urls = board.readObjectsForClasses_options_(
             [NSURL], {AppKit.NSPasteboardURLReadingFileURLsOnlyKey: True})
-        return [str(url.path()) for url in urls or []]
+        return [str((url.filePathURL() or url).path()) for url in urls or []]
 
     def set_clipboard(self, kind, data):
         with objc.autorelease_pool():
