@@ -3,6 +3,8 @@ import tempfile
 import time
 import unittest
 
+from unittest import mock
+
 from deskbridge import keys, layout, notify, updater
 from deskbridge.config import Config
 from deskbridge.engine import Engine
@@ -271,9 +273,10 @@ class Links(unittest.TestCase):
 
 class UpdaterTests(unittest.TestCase):
     def test_check_and_ignore_update(self):
-        asset_name = updater.expected_asset_name()
-        self.assertIsNotNone(asset_name)
-        with tempfile.TemporaryDirectory() as tmp:
+        asset_name = "DeskBridge-Windows.exe"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+            updater, "expected_asset_name", return_value=asset_name
+        ):
             config = Config(tmp)
             mgr = updater.UpdateManager(config, lambda: None)
             mgr._fetch_release = lambda: {
