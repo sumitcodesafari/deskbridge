@@ -91,3 +91,19 @@ jobs:
           git diff --cached --quiet || git commit -m "Update ready-to-run apps [skip ci]"
           git pull --rebase
           git push
+      - name: Publish latest GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets
+          cp built/windows/DeskBridge.exe release-assets/DeskBridge-Windows.exe
+          cp built/mac-apple-chip/DeskBridge.tar.gz release-assets/DeskBridge-Mac-arm64.tar.gz
+          cp built/mac-intel/DeskBridge.tar.gz release-assets/DeskBridge-Mac-x64.tar.gz
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest release-assets/* --clobber
+          else
+            gh release create latest release-assets/* \
+              --title "DeskBridge Latest" \
+              --notes "Latest automated build for Windows and macOS (Apple Silicon & Intel)." \
+              --latest
+          fi

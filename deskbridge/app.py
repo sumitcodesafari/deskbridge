@@ -12,6 +12,7 @@ import webbrowser
 from . import web
 from .config import Config
 from .engine import Engine
+from .updater import UpdateManager
 
 
 def running_url(config):
@@ -103,7 +104,10 @@ def main(argv=None):
         engine = Engine(config, platform)
         done = threading.Event()
         server = web.Server(engine, done.set)
+        updater = UpdateManager(config, lambda: server.on_quit())
+        server.updater = updater
         engine.start()
+        updater.start_background_check()
     except Exception:
         logging.exception("could not start")
         raise

@@ -17,9 +17,10 @@ def token_file(config):
 
 
 class Server:
-    def __init__(self, engine, on_quit, port=UI_PORT):
+    def __init__(self, engine, on_quit, port=UI_PORT, updater=None):
         self.engine = engine
         self.on_quit = on_quit
+        self.updater = updater
         self.on_show = None          # set when there is an app window
         self.token = secrets.token_urlsafe(24)
         self.httpd = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
@@ -37,19 +38,23 @@ class Server:
 
     def state(self):
         config = self.engine.config
-        return dict(self.engine.status(), settings={
+        data = dict(self.engine.status(), settings={
             "name": config["name"], "pairing_code": config["pairing_code"],
             "manual_hosts": config["manual_hosts"],
             "share_clipboard": config["share_clipboard"],
             "swap_cmd_ctrl": config["swap_cmd_ctrl"],
             "notifications": config["notifications"],
             "keep_awake": config["keep_awake"],
+            "auto_update": config["auto_update"],
             "autostart": autostart.enabled(),
             "autostart_supported": autostart.supported(),
             "port": config["port"],
             "addresses": addresses.local(),
             "version": __version__,
         })
+        if self.updater:
+            data["update"] = self.updater.status()
+        return data
 
     def apply(self, path, body):
         engine, config = self.engine, self.engine.config
@@ -85,7 +90,7 @@ class Server:
                 engine.set_positions(data["positions"])
             if "manual_hosts" in body:
                 config["manual_hosts"] = [h.strip() for h in body["manual_hosts"] if h.strip()]
-            for flag in ("share_clipboard", "swap_cmd_ctrl", "notifications", "keep_awake"):
+            for flag in ("share_clipboard", "swap_cmd_ctrl", "notifications", "keep_awake", "auto_update"):
                 if flag in body:
                     config[flag] = bool(body[flag])
             if "autostart" in body:
@@ -93,6 +98,15 @@ class Server:
         elif path == "/api/new-code":
             config["pairing_code"] = new_pairing_code()
             engine.net.set_code(config["pairing_code"])
+        elif path == "/api/update/check":
+            if self.updater:
+                self.updater.check_async()
+        elif path == "/api/update/install":
+            if self.updater:
+                self.updater.install_async()
+        elif path == "/api/update/ignore":
+            if self.updater:
+                self.updater.ignore_update()
         elif path == "/api/quit":
             threading.Timer(0.3, self.on_quit).start()
         else:

@@ -3,7 +3,7 @@ import tempfile
 import time
 import unittest
 
-from deskbridge import keys, layout, notify
+from deskbridge import keys, layout, notify, updater
 from deskbridge.config import Config
 from deskbridge.engine import Engine
 from deskbridge.platforms.fake import Fake
@@ -267,6 +267,41 @@ class Links(unittest.TestCase):
         time.sleep(3)
         self.assertEqual(a.net.links, {})
         self.assertIn("pairing code", a.net.status)
+
+
+class UpdaterTests(unittest.TestCase):
+    def test_check_and_ignore_update(self):
+        asset_name = updater.expected_asset_name()
+        self.assertIsNotNone(asset_name)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Config(tmp)
+            mgr = updater.UpdateManager(config, lambda: None)
+            mgr._fetch_release = lambda: {
+                "name": "DeskBridge v9.9.9",
+                "body": "Performance improvements",
+                "published_at": "2099-01-01T00:00:00Z",
+                "assets": [{
+                    "name": asset_name,
+                    "size": 123456,
+                    "browser_download_url": "https://example.com/asset",
+                    "updated_at": "2099-01-01T00:00:00Z",
+                }],
+            }
+            info = mgr.check_for_updates()
+            self.assertTrue(info["available"])
+            self.assertFalse(info["ignored"])
+            self.assertEqual(info["assetName"], asset_name)
+            self.assertEqual(info["releaseName"], "DeskBridge v9.9.9")
+
+            ignored = mgr.ignore_update()
+            self.assertTrue(ignored["ignored"])
+            rechecked = mgr.check_for_updates()
+            self.assertTrue(rechecked["available"])
+            self.assertTrue(rechecked["ignored"])
+
+            mgr._write_state(installedUpdatedAt="2099-01-01T00:00:00Z")
+            up_to_date = mgr.check_for_updates()
+            self.assertFalse(up_to_date["available"])
 
 
 if __name__ == "__main__":

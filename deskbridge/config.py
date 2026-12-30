@@ -43,6 +43,7 @@ def defaults():
         "swap_cmd_ctrl": True,
         "notifications": True,
         "keep_awake": True,
+        "auto_update": True,
         "layout": {"version": 0, "positions": {}, "names": {}},
     }
 

@@ -1,4 +1,5 @@
 """Encrypted links between machines, with discovery, heartbeats and reconnect."""
+import ctypes
 import hashlib
 import hmac
 import json
@@ -7,6 +8,7 @@ import os
 import queue
 import socket
 import struct
+import sys
 import threading
 import time
 
@@ -20,9 +22,29 @@ log = logging.getLogger("deskbridge.net")
 
 MAGIC = b"DBR1"
 DISCOVERY_PORT = 24871
-HEARTBEAT = 1.0
+HEARTBEAT = 0.5
 TIMEOUT = 10.0           # Wi-Fi can pause for several seconds
 MAX_FRAME = 40 * 1024 * 1024
+
+
+def _boost_qos():
+    if sys.platform != "darwin":
+        return
+    try:
+        lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        lib.pthread_set_qos_class_self_np(ctypes.c_uint(0x21), ctypes.c_int(0))
+    except Exception:
+        pass
+
+
+def _configure_socket(sock):
+    sock.settimeout(TIMEOUT)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, 0x10)
+    except OSError:
+        pass
 
 
 def master_key(code):
@@ -56,8 +78,7 @@ class Link:
         self.closed = threading.Event()
         self.reason = ""             # why this side closed it
         self._queue = queue.Queue(maxsize=2000)
-        sock.settimeout(TIMEOUT)
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        _configure_socket(sock)
         mine = os.urandom(32)
         sock.sendall(MAGIC + mine)
         theirs = _read_exact(sock, 36)
@@ -101,6 +122,7 @@ class Link:
             self.close("sending fell too far behind")
 
     def writer(self):
+        _boost_qos()
         held = None
         try:
             while not self.closed.is_set():
@@ -244,6 +266,7 @@ class Network:
             self._dialing.discard(address)
 
     def _run_link(self, sock, outgoing, address=None):
+        _boost_qos()
         link = None
         registered = False
         try:

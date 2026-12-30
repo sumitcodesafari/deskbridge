@@ -1,4 +1,5 @@
 """macOS input capture, injection and clipboard through Quartz and AppKit."""
+import ctypes
 import io
 import logging
 import os
@@ -54,7 +55,12 @@ class Mac:
         self._clicks = (0.0, None, (0, 0), 0)   # time, button, point, count
         self._clip_count = None
         self._clip = None
+        self._last_pos = None
         self._source = Q.CGEventSourceCreate(Q.kCGEventSourceStateHIDSystemState)
+        try:
+            Q.CGEventSourceSetLocalEventsSuppressionInterval(self._source, 0.0)
+        except Exception:
+            pass
 
     def warning(self):
         try:
@@ -141,6 +147,7 @@ class Mac:
             Q.CFRunLoopStop(self._loop)
 
     def _run(self):
+        _boost_thread_qos()
         mask = 0
         for kind in MOVES + DOWNS + UPS + (Q.kCGEventKeyDown, Q.kCGEventKeyUp,
                                            Q.kCGEventFlagsChanged, Q.kCGEventScrollWheel):
@@ -160,14 +167,15 @@ class Mac:
 
     def _on_event(self, proxy, kind, event, refcon):
         try:
-            # macOS switches a slow tap off (often after sleep). Switch it back on.
-            if kind in (Q.kCGEventTapDisabledByTimeout, Q.kCGEventTapDisabledByUserInput):
-                Q.CGEventTapEnable(self._tap, True)
-                return event
-            if Q.CGEventGetIntegerValueField(event, Q.kCGEventSourceUserData) == OUR_TAG:
-                return event
-            if self._handle(kind, event):
-                return None
+            with objc.autorelease_pool():
+                # macOS switches a slow tap off (often after sleep). Switch it back on.
+                if kind in (Q.kCGEventTapDisabledByTimeout, Q.kCGEventTapDisabledByUserInput):
+                    Q.CGEventTapEnable(self._tap, True)
+                    return event
+                if Q.CGEventGetIntegerValueField(event, Q.kCGEventSourceUserData) == OUR_TAG:
+                    return event
+                if self._handle(kind, event):
+                    return None
         except Exception:
             log.exception("event tap")
         return event
@@ -208,6 +216,7 @@ class Mac:
     def release(self, at=None):
         if at:
             Q.CGWarpMouseCursorPosition(at)
+        self._last_pos = at
         Q.CGAssociateMouseAndMouseCursorPosition(True)
         if self._grabbed:
             Q.CGDisplayShowCursor(Q.CGMainDisplayID())
@@ -236,11 +245,13 @@ class Mac:
             kind, button = Q.kCGEventOtherMouseDragged, 2
         else:
             kind, button = Q.kCGEventMouseMoved, 0
-        old = self._position()
-        event = Q.CGEventCreateMouseEvent(self._source, kind, (x, y), button)
-        Q.CGEventSetIntegerValueField(event, Q.kCGMouseEventDeltaX, int(x - old[0]))
-        Q.CGEventSetIntegerValueField(event, Q.kCGMouseEventDeltaY, int(y - old[1]))
-        self._post(event)
+        with objc.autorelease_pool():
+            old = self._last_pos if self._last_pos is not None else self._position()
+            self._last_pos = (x, y)
+            event = Q.CGEventCreateMouseEvent(self._source, kind, (x, y), button)
+            Q.CGEventSetIntegerValueField(event, Q.kCGMouseEventDeltaX, int(x - old[0]))
+            Q.CGEventSetIntegerValueField(event, Q.kCGMouseEventDeltaY, int(y - old[1]))
+            self._post(event)
 
     def button(self, button, down):
         number = BUTTON_NUMBERS[button]
@@ -334,6 +345,16 @@ class Mac:
         else:
             board.setData_forType_(NSData.dataWithBytes_length_(data, len(data)),
                                    AppKit.NSPasteboardTypePNG)
+
+
+def _boost_thread_qos():
+    """Keep input threads at user-interactive QoS so macOS does not throttle them after idle."""
+    try:
+        lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        # QOS_CLASS_USER_INTERACTIVE = 0x21
+        lib.pthread_set_qos_class_self_np(ctypes.c_uint(0x21), ctypes.c_int(0))
+    except Exception:
+        pass
 
 
 def _tiff_to_png(data):
